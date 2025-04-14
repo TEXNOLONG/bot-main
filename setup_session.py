@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 
-from telethon import TelegramClient
+from telethon import TelegramClient, errors
 from telethon.sessions import StringSession
 
 from config import API_ID, API_HASH, PHONE_NUMBER
@@ -27,6 +27,8 @@ logger = logging.getLogger(__name__)
 SESSION_FILE = Path("session_string.txt")
 # Файл для кода подтверждения
 AUTH_CODE_FILE = Path("auth_code.txt")
+# Файл для пароля (для двухфакторной аутентификации)
+PASSWORD_FILE = Path("password.txt")
 
 # Функция для получения кода из файла или stdin
 def get_code():
@@ -89,8 +91,45 @@ async def setup_session():
             
             # Пробуем войти с кодом
             print("Вход с кодом...")
-            await client.sign_in(PHONE_NUMBER, code)
-            print("Успешная авторизация!")
+            try:
+                await client.sign_in(PHONE_NUMBER, code)
+                print("Успешная авторизация!")
+            except errors.SessionPasswordNeededError:
+                print("Требуется пароль (двухфакторная аутентификация)")
+                
+                # Сначала проверяем файл с паролем
+                if PASSWORD_FILE.exists():
+                    with open(PASSWORD_FILE, "r") as f:
+                        password = f.read().strip()
+                    # Удаляем файл после чтения
+                    PASSWORD_FILE.unlink()
+                    print("Получен пароль из файла")
+                else:
+                    # Если файла нет, пробуем запросить пароль через консоль
+                    try:
+                        import getpass
+                        password = getpass.getpass("Введите ваш пароль от Telegram: ")
+                    except (EOFError, ImportError):
+                        print("\nНе удалось получить пароль через стандартный ввод")
+                        print("Создайте файл password.txt и запишите туда ваш пароль от Telegram")
+                        print("Ожидаю создания файла...")
+                        
+                        # Ждем появления файла
+                        while not PASSWORD_FILE.exists():
+                            time.sleep(1)
+                            print(".", end="", flush=True)
+                        
+                        # Читаем пароль из файла
+                        with open(PASSWORD_FILE, "r") as f:
+                            password = f.read().strip()
+                        # Удаляем файл после чтения
+                        PASSWORD_FILE.unlink()
+                        print("\nПолучен пароль из файла")
+                
+                # Входим с паролем
+                print("Вход с паролем...")
+                await client.sign_in(password=password)
+                print("Успешная авторизация!")
         
         # Получаем информацию о пользователе
         me = await client.get_me()
