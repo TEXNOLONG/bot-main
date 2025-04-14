@@ -25,6 +25,11 @@ PHONE_NUMBER = '+79301240739'
 
 # Ваш пароль двухфакторной аутентификации (если есть)
 PASSWORD = 'your_2fa_password_here'  # Замените на ваш пароль
+
+# Создаем файл password.txt если его нет
+if not Path('password.txt').exists():
+    with open('password.txt', 'w') as f:
+        f.write('your_password_here')  # Замените на ваш пароль
 # ======================================
 
 # Функция для получения строки сессии
@@ -35,7 +40,11 @@ def get_session_string():
         print(f"Подключение к Telegram для номера {PHONE_NUMBER}...")
         
         try:
-            client.start(phone=lambda: PHONE_NUMBER, password=lambda: PASSWORD)
+            # Читаем пароль из файла
+            with open('password.txt', 'r') as f:
+                password = f.read().strip()
+            
+            client.start(phone=lambda: PHONE_NUMBER, password=lambda: password)
             
             # Получаем информацию о себе
             me = client.get_me()
