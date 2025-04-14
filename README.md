@@ -1,43 +1,70 @@
 # Telegram Userbot
 
-A Python-based Telegram userbot with multiple commands including GPT integration, translation, and information retrieval.
+Телеграм юзербот с различными полезными командами.
 
-## Features
+## Возможности
 
-- `/gpt` - Chat with GPT AI with conversation history preserved
-- `/prognoz` - Get weather forecasts or other predictions
-- `/info` - Get information about a user
-- `/avatar` - Get information about a user's avatar
-- `/otlega` - Check how old a user's account is
-- `/perevod` - Translate text between languages (e.g. `/perevod en ru Hello`)
-- `/prezintacia` - Create a presentation outline similar to "gamma" style
-- `/kaneki` - Start a countdown from 1000, subtracting 7 each time
-- `/help` - Display all available commands
+- 💬 `/gpt` - Чат с GPT AI (история сохраняется)
+- 🌤️ `/prognoz` - Получение прогноза погоды или предсказания
+- 👤 `/info` - Информация о пользователе
+- 🖼️ `/avatar` - Информация об аватаре пользователя
+- 📆 `/otlega` - Возраст аккаунта пользователя
+- 🌐 `/perevod` - Перевод текста между языками
+- 📊 `/prezintacia` - Создание презентации в стиле gamma
+- 🔢 `/kaneki` - Отсчет от 1000 с шагом 7
+- ❓ `/help` - Отображение всех доступных команд
 
-## Setup
+## Требования
 
-1. Set the following environment variables:
-   - `TELEGRAM_API_ID` - Your Telegram API ID
-   - `TELEGRAM_API_HASH` - Your Telegram API Hash
-   - `PHONE_NUMBER` - Your phone number (defaults to +79301240739)
-   - `OPENAI_API_KEY` - Your OpenAI API key for GPT functionality
+- Python 3.7+
+- Telegram API ключи (API_ID и API_HASH)
+- OpenAI API ключ для GPT функций
 
-2. Install the required dependencies:
-   ```
-   pip install telethon openai deep-translator
-   ```
+## Установка и запуск
 
-3. Run the userbot:
-   ```
-   python main.py
-   ```
+### 1. Конфигурация
 
-## Usage
+Убедитесь, что у вас есть следующие переменные окружения:
+- `TELEGRAM_API_ID` - Ваш API_ID из my.telegram.org
+- `TELEGRAM_API_HASH` - Ваш API_HASH из my.telegram.org
+- `OPENAI_API_KEY` - Ваш API ключ OpenAI
+- `PHONE_NUMBER` - Ваш номер телефона в формате +79301240739
 
-After starting the userbot, you can use any of the commands listed above in your Telegram chats. Simply type the command and provide any required parameters.
+### 2. Установка зависимостей
 
-## Notes
+```bash
+pip install -r requirements.txt
+```
 
-- This userbot uses your Telegram account, so be careful with usage.
-- The first time you run the bot, you'll need to authenticate with a code sent to your Telegram.
-- Conversation history with GPT is stored locally in the `conversations` directory.
+### 3. Первый запуск (аутентификация)
+
+#### Вариант 1: Получение строки сессии вручную
+
+```
+python generate_session.py
+```
+
+1. Запустите скрипт
+2. Введите код подтверждения из Telegram
+3. Скопируйте полученную строку сессии
+4. Вставьте строку сессии в файл `session_string.txt`
+
+### 4. Запуск бота
+
+```
+python run_bot.py
+```
+
+## Использование
+
+После запуска бота вы можете использовать доступные команды в любом чате Telegram (личном или групповом) с вашего аккаунта.
+
+Примеры:
+- `/gpt Расскажи о квантовой физике`
+- `/prognoz Москва завтра`
+- `/perevod en ru Hello world`
+- `/prezintacia Искусственный интеллект и его применение`
+
+## Контакты
+
+Если у вас возникли вопросы или предложения, пожалуйста, свяжитесь со мной через [Telegram](https://t.me/yourusername).
