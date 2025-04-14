@@ -1,3 +1,4 @@
+
 """
 Этот скрипт предназначен для запуска на вашем локальном компьютере,
 чтобы получить строку сессии Telegram.
@@ -6,7 +7,7 @@
 1. Установите библиотеку Telethon: pip install telethon
 2. Вставьте ваши API_ID и API_HASH из my.telegram.org
 3. Запустите скрипт: python get_session_local.py
-4. Скопируйте полученную строку сессии и вставьте ее в файл session_string.txt в Replit
+4. Введите только код подтверждения из Telegram
 """
 
 from telethon.sync import TelegramClient
@@ -20,7 +21,10 @@ API_ID = 11111111  # Замените на ваш API_ID
 API_HASH = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'  # Замените на ваш API_HASH
 
 # Ваш номер телефона (с кодом страны)
-PHONE_NUMBER = '+79301240739'  # Если нужно, замените на ваш номер
+PHONE_NUMBER = '+79301240739'
+
+# Ваш пароль двухфакторной аутентификации (если есть)
+PASSWORD = 'your_2fa_password_here'  # Замените на ваш пароль
 # ======================================
 
 # Функция для получения строки сессии
@@ -29,21 +33,26 @@ def get_session_string():
     with TelegramClient(StringSession(), API_ID, API_HASH) as client:
         # Подключаемся и проходим авторизацию
         print(f"Подключение к Telegram для номера {PHONE_NUMBER}...")
-        client.start(phone=PHONE_NUMBER)
         
-        # Получаем информацию о себе
-        me = client.get_me()
-        print(f"Успешно авторизован как: {me.first_name} (@{me.username if me.username else 'нет юзернейма'})")
-        
-        # Получаем строку сессии
-        session_string = client.session.save()
-        print("\n" + "=" * 50)
-        print("СТРОКА СЕССИИ (скопируйте ее и вставьте в файл session_string.txt в Replit):")
-        print(session_string)
-        print("=" * 50 + "\n")
-        print("ВНИМАНИЕ: Не передавайте эту строку никому, она дает полный доступ к вашему аккаунту!")
-        
-        return session_string
+        try:
+            client.start(phone=lambda: PHONE_NUMBER, password=lambda: PASSWORD)
+            
+            # Получаем информацию о себе
+            me = client.get_me()
+            print(f"Успешно авторизован как: {me.first_name} (@{me.username if me.username else 'нет юзернейма'})")
+            
+            # Получаем строку сессии
+            session_string = client.session.save()
+            print("\n" + "=" * 50)
+            print("СТРОКА СЕССИИ (скопируйте ее и вставьте в файл session_string.txt в Replit):")
+            print(session_string)
+            print("=" * 50 + "\n")
+            print("ВНИМАНИЕ: Не передавайте эту строку никому, она дает полный доступ к вашему аккаунту!")
+            
+            return session_string
+        except Exception as e:
+            print(f"Произошла ошибка: {str(e)}")
+            return None
 
 if __name__ == "__main__":
     # Проверяем, что API_ID и API_HASH изменены
