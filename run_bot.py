@@ -31,12 +31,21 @@ async def run_bot():
     
     # Читаем строку сессии
     with open(SESSION_FILE, "r") as f:
-        session_string = f.read().strip()
+        lines = f.readlines()
+    
+    # Ищем строку, которая не начинается с # (комментарий)
+    session_string = ""
+    for line in lines:
+        line = line.strip()
+        if line and not line.startswith("#"):
+            session_string = line
+            break
     
     # Проверяем, не пустая ли строка сессии
-    if not session_string or "Вставьте здесь" in session_string:
+    if not session_string:
         print(f"Ошибка: В файле {SESSION_FILE} нет действительной строки сессии!")
-        print("Пожалуйста, отредактируйте файл session_string.txt и вставьте в него строку сессии Telegram.")
+        print("Пожалуйста, выполните настройку сессии с помощью команды:")
+        print("python setup_session.py")
         sys.exit(1)
     
     print("Запуск Telegram userbot...")
