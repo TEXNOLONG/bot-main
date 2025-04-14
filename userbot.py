@@ -17,6 +17,9 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# Файл для хранения строки сессии
+SESSION_FILE = Path("session_string.txt")
+
 
 class UserBot:
     def __init__(self):
@@ -26,9 +29,23 @@ class UserBot:
             logger.error("API_ID and API_HASH must be set in environment variables!")
             sys.exit(1)
         
-        # Create Telethon client
-        self.client = TelegramClient(SESSION_NAME, API_ID, API_HASH)
-        logger.info("UserBot initialized")
+        # Проверяем наличие сохраненной строки сессии
+        session_string = ""
+        if SESSION_FILE.exists():
+            try:
+                with open(SESSION_FILE, "r") as f:
+                    session_string = f.read().strip()
+                logger.info("Loaded session string from file")
+            except Exception as e:
+                logger.error(f"Failed to load session string: {e}")
+        
+        # Create Telethon client с сохраненной сессией или новой
+        if session_string:
+            self.client = TelegramClient(StringSession(session_string), API_ID, API_HASH)
+            logger.info("UserBot initialized with saved session")
+        else:
+            self.client = TelegramClient(StringSession(), API_ID, API_HASH)
+            logger.info("UserBot initialized with new session")
     
     async def start(self):
         """Start the userbot and set up command handlers."""
@@ -37,6 +54,15 @@ class UserBot:
         # Connect to Telegram
         await self.client.start(phone=PHONE_NUMBER)
         logger.info("Connected to Telegram")
+        
+        # Сохраняем строку сессии после успешного входа
+        session_string = self.client.session.save()
+        try:
+            with open(SESSION_FILE, "w") as f:
+                f.write(session_string)
+            logger.info("Saved session string to file")
+        except Exception as e:
+            logger.error(f"Failed to save session string: {e}")
         
         # Setup command handlers
         await setup_handlers(self.client)
