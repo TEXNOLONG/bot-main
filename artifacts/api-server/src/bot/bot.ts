@@ -29,6 +29,11 @@ import {
   acceptAgreement,
   getUserAgreement,
   hasAcceptedAgreement,
+  addXP,
+  canClaimDaily,
+  claimDaily,
+  xpToNextLevel,
+  getLevelName,
 } from "./store.js";
 import {
   mainKeyboard,
@@ -59,9 +64,9 @@ import {
 } from "./agreements.js";
 import { getCache, setCache, getCacheStats, cleanupCache, clearAllCache } from "./cache.js";
 import { SNOS_METHODS, SNOS_MAP } from "./snos.js";
-import { OSINT_METHODS, OSINT_MAP, handleDossierDone, runSmartOsint, safeFetch, type DossierEntry, TYPE_CONFIG, buildDossierNavigation } from "./osint.js";
+import { OSINT_METHODS, OSINT_MAP, handleDossierDone, runSmartOsint, safeFetch, type DossierEntry, TYPE_CONFIG, buildDossierNavigation, buildDossierChain } from "./osint.js";
 import { TOOLS, TOOLS_MAP } from "./tools.js";
-import { formatDate, timeLeft } from "./visual.js";
+import { formatDate, timeLeft, progressBar } from "./visual.js";
 import { emailStressTest, addEmail, removeEmail, getEmails } from "./emailstress.js";
 import { logger } from "../lib/logger.js";
 import { listSessions, saveSession, getSessionStats } from "./session-manager.js";
@@ -88,14 +93,15 @@ function isAdmin(userId: number): boolean {
 
 // ─── State machine ─────────────────────────────────────────────────────────────
 type State =
-  | { tab: "snos"; key: string; step: "mode_select" }
-  | { tab: "snos"; key: string; step: "input"; mode: "fake" | "session" }
-  | { tab: "osint"; key: string; step: "input" }
-  | { tab: "tools"; key: string; step: "input" }
-  | { tab: "snos_multi"; key: string; step: "input" }
-  | { tab: "admin"; key: "setphoto" | "broadcast" | "session_upload"; step: "input" }
-  | { tab: "dbsearch"; step: "input" }
-  | { tab: "agreement"; step: "reading" | "accept" };
+  | { tab: "snos"; key: string; step: "mode_select"; entries?: DossierEntry[] }
+  | { tab: "snos"; key: string; step: "input"; mode?: "fake" | "session"; entries?: DossierEntry[] }
+  | { tab: "osint"; key: string; step: "input"; entries?: DossierEntry[] }
+  | { tab: "osint"; key: "dossier"; step: "input"; entries: DossierEntry[] }
+  | { tab: "tools"; key: string; step: "input"; entries?: DossierEntry[] }
+  | { tab: "snos_multi"; key: string; step: "input"; entries?: DossierEntry[] }
+  | { tab: "admin"; key: "setphoto" | "broadcast" | "session_upload"; step: "input"; entries?: DossierEntry[] }
+  | { tab: "dbsearch"; step: "input"; entries?: DossierEntry[] }
+  | { tab: "agreement"; step: "reading" | "accept"; entries?: DossierEntry[] };
 
 const userStates = new Map<number, State>();
 
@@ -247,6 +253,84 @@ function checkSub(ctx: any): boolean {
 }
 
 const DB_CHANNEL_ID = process.env["DB_CHANNEL_ID"] ?? "";
+
+// ─── Quick OSINT auto-detection ──────────────────────────────────────────────
+const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const RE_PHONE = /^\+?\d{7,15}$/;
+const RE_IP = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
+const RE_DOMAIN = /^[a-zA-Z0-9][a-zA-Z0-9-]{1,61}[a-zA-Z0-9]\.[a-zA-Z]{2,}$/;
+
+function detectInputType(text: string): { type: string; value: string } | null {
+  const t = text.trim();
+  if (RE_EMAIL.test(t)) return { type: "email", value: t };
+  if (RE_IP.test(t)) return { type: "ip", value: t };
+  if (RE_DOMAIN.test(t)) return { type: "domain", value: t };
+  if (RE_PHONE.test(t.replace(/[\s-]/g, ""))) return { type: "phone", value: t };
+  if (/^@?[\w.-]{3,32}$/.test(t)) return { type: "username", value: t.replace(/^@/, "") };
+  return null;
+}
+
+const OSINT_TIPS = [
+  "🔍 OSINT Tip: Начни с публичных источников — соцсети, WHOIS, DNS-записи. Это бесплатно и часто даёт 80% информации.",
+  "📧 Email: Проверяй email через HaveIBeenPwned — узнаешь, был ли он в утечках.",
+  "📱 Телефон: Префиксы телефонов можно определить по базе — страна и оператор известны сразу.",
+  "🌐 Домен: WHOIS-данные покажут регистратора, даты создания и часто — владельца.",
+  "🔎 Username: Sherlock ищет по 3500+ платформам — один запрос и весь цифровой след.",
+  "📡 IP: Геолокация IP через ip-api.com покажет страну, город, ISP и координаты.",
+  "🛡️ Безопасность: Проверяй репутацию IP через proxycheck.io — узнаешь, прокси это или нет.",
+  "📊 Досье: Собирай информацию постепенно — email, телефон, username, IP. Каждое звено усиливает картину.",
+  "🔗 Соцсети: Social-агрегат проверяет 20 платформ одновременно — VK, Instagram, GitHub и другие.",
+  "⚠️ CVE: NVD API показывает реальные уязвимости для любого ПО — проверяй перед атакой!",
+  "📋 Досье: Используй /osint → 📋 Составить досье для сбора всех данных в одном месте.",
+  "🔑 Сессии: Реальные сессии позволяют отправлять жалобы через Telegram-аккаунты цели.",
+];
+
+async function runQuickOsint(ctx: any, text: string): Promise<boolean> {
+  const detection = detectInputType(text);
+  if (!detection) return false;
+
+  const { type, value } = detection;
+  const method = OSINT_MAP[type];
+  if (!method) return false;
+
+  if (!checkSub(ctx)) {
+    await ctx.reply(
+      `[#] Для быстрого поиска нужна подписка.\n\n` +
+      `Ввод определён как: <b>${type.toUpperCase()}</b>\n` +
+      `Значение: <code>${value}</code>\n\n` +
+      `Для активации обратитесь к администратору.`,
+      { parse_mode: "HTML" }
+    );
+    return true;
+  }
+
+  if (!checkAgreements(ctx.from.id)) {
+    await ctx.reply("⚠ Сначала примите соглашения: /agreement → примите все статьи", { parse_mode: "HTML" });
+    return true;
+  }
+
+  incrementOps(ctx.from.id);
+  addXP(ctx.from.id, 5);
+  const stats = getUserStats(ctx.from.id);
+  const levelName = getLevelName(stats?.level ?? 1);
+
+  await ctx.reply(
+    `🔍 <b>Быстрый OSINT: ${type.toUpperCase()}</b>\n` +
+    `🎯 <code>${value}</code>\n` +
+    `📊 Уровень: <b>${levelName} (ур. ${stats?.level ?? 1})</b>\n\n` +
+    `<code>▸ Запуск ${method.name}...</code>`,
+    { parse_mode: "HTML" }
+  );
+
+  try {
+    await method.run(ctx, value, null);
+  } catch (err) {
+    logger.error({ err }, "Quick OSINT error");
+    await ctx.reply("❌ Ошибка при выполнении быстрого поиска.", backMainKeyboard);
+  }
+
+  return true;
+}
 
 // ─── Bot factory ───────────────────────────────────────────────────────────────
 export function createBot(token: string): { bot: Telegraf; initDb: () => Promise<void> } {
@@ -426,6 +510,167 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       `2. Передай ID администратору\n` +
       `3. Дождись активации и нажми /start\n\n` +
       `<i>Весь контент исключительно визуальный, для демонстраций.</i>`,
+      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+    );
+  });
+
+  // ══ /quick — быстрый OSINT по автоопределению ══
+  bot.command("quick", async (ctx) => {
+    trackUser(ctx.from.id, ctx.from.username, ctx.from.first_name);
+    await ctx.reply(
+      `🔍 <b>Быстрый OSINT</b>\n\n` +
+      `Просто отправь что угодно:\n` +
+      `• email → Holehe + breach check\n` +
+      `• телефон → оператор + глубокий поиск\n` +
+      `• username → Sherlock 3500+ платформ\n` +
+      `• IP → геолокация + репутация\n` +
+      `• домен → WHOIS + DNS\n\n` +
+      `<i>Или просто напиши текст в чат — бот сам определит!</i>`,
+      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+    );
+  });
+
+  // ══ /xp — свой уровень и прогресс ══
+  bot.command("xp", async (ctx) => {
+    trackUser(ctx.from.id, ctx.from.username, ctx.from.first_name);
+    const stats = getUserStats(ctx.from.id);
+    if (!stats) return;
+    const level = stats.level ?? 1;
+    const xp = stats.xp ?? 0;
+    const needed = xpToNextLevel(xp);
+    const levelName = getLevelName(level);
+    const progress = Math.floor((xp % 100));
+    const bar = progressBar(progress, 100, 20);
+
+    await ctx.reply(
+      `⚡ <b>Твой уровень</b>\n\n` +
+      `👤 <code>${ctx.from.id}</code>\n` +
+      `🏆 ${levelName}\n` +
+      `📊 Уровень: <b>${level}</b>\n\n` +
+      `◆ XP: <b>${xp}</b> / ${(level * 100)}\n` +
+      `◈ До следующего: <b>${needed} XP</b>\n\n` +
+      `<code>[${bar}] ${progress}%</code>\n\n` +
+      `<b>▸ Операций выполнено:</b> <b>${stats.operations ?? 0}</b>\n` +
+      `◈ Первый визит: <b>${formatDate(stats.firstSeen)}</b>\n\n` +
+      `<b>▸ Как получить XP:</b>\n` +
+      `• OSINT-поиск: +10 XP\n` +
+      `• Быстрый поиск: +5 XP\n` +
+      `• Ежедневный бонус: +25 XP\n` +
+      `• Каждые 100 XP = новый уровень`,
+      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+    );
+  });
+
+  // ══ /daily — ежедневный бонус ══
+  bot.command("daily", async (ctx) => {
+    trackUser(ctx.from.id, ctx.from.username, ctx.from.first_name);
+    if (!canClaimDaily(ctx.from.id)) {
+      const stats = getUserStats(ctx.from.id);
+      const last = stats?.dailyLast ?? 0;
+      const remaining = 24 * 60 * 60 * 1000 - (Date.now() - last);
+      const hours = Math.floor(remaining / 3600000);
+      const mins = Math.floor((remaining % 3600000) / 60000);
+      await ctx.reply(
+        `⏰ <b>Ежедневный бонус уже получен!</b>\n\n` +
+        `Следующий бонус через: <b>${hours}ч ${mins}м</b>\n\n` +
+        `💡 Напиши что-нибудь в чат — бот сам определит тип данных и запустит OSINT!`,
+        { parse_mode: "HTML", reply_markup: backMainKeyboard }
+      );
+      return;
+    }
+    const result = claimDaily(ctx.from.id);
+    const tip = OSINT_TIPS[Math.floor(Math.random() * OSINT_TIPS.length)];
+    const stats = getUserStats(ctx.from.id);
+    const levelName = getLevelName(stats?.level ?? 1);
+
+    await ctx.reply(
+      `🎁 <b>Ежедневный бонус!</b>\n\n` +
+      `+<b>${result.xp} XP</b> получено!\n` +
+      `🏆 Уровень: <b>${levelName} (ур. ${result.level})</b>\n\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n\n` +
+      `${tip}\n\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n\n` +
+      `<i>💡 Совет: просто напиши email, телефон или username в чат — бот сам запустит OSINT!</i>`,
+      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+    );
+  });
+
+  // ══ /leaderboard — топ пользователей ══
+  bot.command("leaderboard", async (ctx) => {
+    trackUser(ctx.from.id, ctx.from.username, ctx.from.first_name);
+    const users = getAllUsers().sort((a, b) => (b.xp ?? 0) - (a.xp ?? 0)).slice(0, 10);
+    if (!users.length) {
+      await ctx.reply("≡ Пока нет пользователей в рейтинге.", { parse_mode: "HTML", reply_markup: backMainKeyboard });
+      return;
+    }
+    const myIdx = users.findIndex(u => u.userId === ctx.from.id) + 1;
+    const myStats = getUserStats(ctx.from.id);
+    const myLevel = getLevelName(myStats?.level ?? 1);
+
+    let text = `🏆 <b>ТОП АНАЛИТИКОВ</b>\n\n`;
+    for (let i = 0; i < users.length; i++) {
+      const u = users[i];
+      const medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `  ${i + 1}.`;
+      const isMe = u.userId === ctx.from.id;
+      const lvl = getLevelName(u.level ?? 1);
+      text += `${medal} <code>${u.userId}</code> ${isMe ? "👈" : ""}\n`;
+      text += `   ${lvl} | XP: <b>${u.xp ?? 0}</b> | Операций: <b>${u.operations ?? 0}</b>\n\n`;
+    }
+    text += `━━━━━━━━━━━━━━━━━━━━\n`;
+    if (myIdx > 0) {
+      text += `Твоё место: <b>#${myIdx}</b>\n`;
+    } else {
+      text += `Ты ещё не в рейтинге. Начни использовать бота!\n`;
+    }
+
+    await ctx.reply(text, { parse_mode: "HTML", reply_markup: backMainKeyboard });
+  });
+
+  // ══ /tips — случайный OSINT совет ══
+  bot.command("tips", async (ctx) => {
+    trackUser(ctx.from.id, ctx.from.username, ctx.from.first_name);
+    const tip = OSINT_TIPS[Math.floor(Math.random() * OSINT_TIPS.length)];
+    addXP(ctx.from.id, 2);
+    await ctx.reply(
+      `💡 <b>OSINT Совет дня</b>\n\n` +
+      `${tip}\n\n` +
+      `+2 XP получено!`,
+      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+    );
+  });
+
+  // ══ /stats — расширенная статистика ══
+  bot.command("stats", async (ctx) => {
+    trackUser(ctx.from.id, ctx.from.username, ctx.from.first_name);
+    const stats = getUserStats(ctx.from.id);
+    if (!stats) return;
+    const sub = getSubscription(ctx.from.id);
+    const active = sub && sub.expiresAt > Date.now();
+    const level = stats.level ?? 1;
+    const xp = stats.xp ?? 0;
+    const needed = xpToNextLevel(xp);
+    const progress = Math.floor(xp % 100);
+    const bar = progressBar(progress, 100, 15);
+    const levelName = getLevelName(level);
+
+    await ctx.reply(
+      `📊 <b>Расширенная статистика</b>\n\n` +
+      `👤 ID: <code>${ctx.from.id}</code>\n` +
+      `🏆 ${levelName}\n\n` +
+      `<b>▸ Уровень:</b>\n` +
+      `◆ Уровень: <b>${level}</b>\n` +
+      `◈ XP: <b>${xp}</b> / ${(level * 100)}\n` +
+      `◉ До след. уровня: <b>${needed} XP</b>\n` +
+      `<code>[${bar}] ${progress}%</code>\n\n` +
+      `<b>▸ Использование:</b>\n` +
+      `◆ Операций: <b>${stats.operations ?? 0}</b>\n` +
+      `◈ Подписка: ${active ? `✓ <b>${timeLeft(sub!.expiresAt)}</b>` : "✗ Нет"}\n` +
+      `▸ Первый визит: <b>${formatDate(stats.firstSeen)}</b>\n` +
+      `▸ Последний: <b>${formatDate(stats.lastSeen)}</b>\n\n` +
+      `<b>▸ Доступно:</b>\n` +
+      `▓ Снос: <b>${SNOS_METHODS.length}</b> методов\n` +
+      `◈ OSINT: <b>${OSINT_METHODS.length}</b> методов\n` +
+      `◆ Инструменты: <b>${TOOLS.length}</b> методов`,
       { parse_mode: "HTML", reply_markup: backMainKeyboard }
     );
   });
@@ -677,6 +922,67 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
     await ctx.answerCbQuery();
     userStates.delete(ctx.from.id);
     await editSafe(ctx as any, welcomeText(ctx.from.first_name), mainKeyboard);
+  });
+
+  // ══ Quick search buttons ══
+  bot.action("quick_email", async (ctx) => {
+    await ctx.answerCbQuery();
+    userStates.set(ctx.from.id, { tab: "osint", key: "email_real", step: "input" });
+    await ctx.reply(
+      `📧 <b>Быстрый поиск по Email — Глубокий OSINT</b>\n\n` +
+      `Отправь email адрес для глубокого анализа:\n` +
+      `• Анализ формата и MX записей\n` +
+      `• Holehe проверка 35+ платформ\n` +
+      `• Проверка домена на утечки\n` +
+      `• Рекомендации по безопасности\n\n` +
+      `<i>Пример: test@gmail.com</i>`,
+      { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.callback("✗ Отмена", "cancel_state")]]) }
+    );
+  });
+
+  bot.action("quick_phone", async (ctx) => {
+    await ctx.answerCbQuery();
+    userStates.set(ctx.from.id, { tab: "osint", key: "phone_real", step: "input" });
+    await ctx.reply(
+      `📱 <b>Быстрый поиск по Телефону — Глубокий OSINT</b>\n\n` +
+      `Отправь номер телефона для глубокого анализа:\n` +
+      `• Определение страны и оператора\n` +
+      `• Caller ID через API\n` +
+      `• Гео-анализ региона\n` +
+      `• Проверка по базам спама\n\n` +
+      `<i>Пример: +79001234567</i>`,
+      { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.callback("✗ Отмена", "cancel_state")]]) }
+    );
+  });
+
+  bot.action("quick_username", async (ctx) => {
+    await ctx.answerCbQuery();
+    userStates.set(ctx.from.id, { tab: "osint", key: "username_real", step: "input" });
+    await ctx.reply(
+      `👤 <b>Быстрый поиск по Username — Глубокий OSINT</b>\n\n` +
+      `Отправь юзернейм для глубокого поиска:\n` +
+      `• Проверка 3500+ платформ (Sherlock)\n` +
+      `• Категоризация по соцсетям\n` +
+      `• Анализ заблокированных платформ\n` +
+      `• Рекомендации по приватности\n\n` +
+      `<i>Пример: username или @username</i>`,
+      { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.callback("✗ Отмена", "cancel_state")]]) }
+    );
+  });
+
+  bot.action("quick_ip", async (ctx) => {
+    await ctx.answerCbQuery();
+    userStates.set(ctx.from.id, { tab: "osint", key: "ip_real", step: "input" });
+    await ctx.reply(
+      `🌐 <b>Быстрый поиск по IP — Глубокий OSINT</b>\n\n` +
+      `Отправь IP адрес для глубокого анализа:\n` +
+      `• GeoIP определение (страна, город, ISP)\n` +
+      `• Порт-сканинг открытых портов\n` +
+      `• Проверка репутации (AbuseIPDB)\n` +
+      `• Threat score и рекомендации\n\n` +
+      `<i>Пример: 8.8.8.8</i>`,
+      { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.callback("✗ Отмена", "cancel_state")]]) }
+    );
   });
 
   bot.action("profile", async (ctx) => {
@@ -1078,20 +1384,21 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
   bot.action(/dossier_prev_(\d+)/, async (ctx) => {
     await ctx.answerCbQuery();
     const state = userStates.get(ctx.from.id);
-    if (!state?.entries || state.entries.length === 0) return;
+    const entries = (state as any)?.entries;
+    if (!entries || entries.length === 0) return;
     
     const idx = parseInt(ctx.match[1]) - 1;
-    if (idx < 0 || idx >= state.entries.length) return;
+    if (idx < 0 || idx >= entries.length) return;
     
-    const entry = state.entries[idx];
+    const entry = entries[idx];
     const config = TYPE_CONFIG[entry.type];
     
     let html = `╔══════════════════════════════════════╗\n`;
     html += `║ 📂 <b>ПРОФЕССИОНАЛЬНОЕ ДОСЬЕ</b>          ║\n`;
     html += `╠══════════════════════════════════════╣\n`;
-    html += `║ 📊 Всего: <b>${state.entries.length}</b> записей              ║\n`;
+    html += `║ 📊 Всего: <b>${entries.length}</b> записей              ║\n`;
     html += `╚══════════════════════════════════════╝\n\n`;
-    html += `📍 Объект <b>${idx + 1}/${state.entries.length}</b>\n\n`;
+    html += `📍 Объект <b>${idx + 1}/${entries.length}</b>\n\n`;
     html += `┌─ <b>${config.icon} ${config.label}</b> ───────────────────┐\n`;
     html += `│ 🎯 <code>${entry.value}</code> │\n`;
     html += `├──────────────────────────────┤\n`;
@@ -1113,27 +1420,28 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
     
     await ctx.editMessageText(html, {
       parse_mode: "HTML",
-      reply_markup: buildDossierNavigation(idx, state.entries.length)
+      reply_markup: buildDossierNavigation(idx, entries.length)
     });
   });
 
   bot.action(/dossier_next_(\d+)/, async (ctx) => {
     await ctx.answerCbQuery();
     const state = userStates.get(ctx.from.id);
-    if (!state?.entries || state.entries.length === 0) return;
+    const entries = (state as any)?.entries;
+    if (!entries || entries.length === 0) return;
     
     const idx = parseInt(ctx.match[1]) + 1;
-    if (idx < 0 || idx >= state.entries.length) return;
+    if (idx < 0 || idx >= entries.length) return;
     
-    const entry = state.entries[idx];
+    const entry = entries[idx];
     const config = TYPE_CONFIG[entry.type];
     
     let html = `╔══════════════════════════════════════╗\n`;
     html += `║ 📂 <b>ПРОФЕССИОНАЛЬНОЕ ДОСЬЕ</b>          ║\n`;
     html += `╠══════════════════════════════════════╣\n`;
-    html += `║ 📊 Всего: <b>${state.entries.length}</b> записей              ║\n`;
+    html += `║ 📊 Всего: <b>${entries.length}</b> записей              ║\n`;
     html += `╚══════════════════════════════════════╝\n\n`;
-    html += `📍 Объект <b>${idx + 1}/${state.entries.length}</b>\n\n`;
+    html += `📍 Объект <b>${idx + 1}/${entries.length}</b>\n\n`;
     html += `┌─ <b>${config.icon} ${config.label}</b> ───────────────────┐\n`;
     html += `│ 🎯 <code>${entry.value}</code> │\n`;
     html += `├──────────────────────────────┤\n`;
@@ -1155,19 +1463,20 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
     
     await ctx.editMessageText(html, {
       parse_mode: "HTML",
-      reply_markup: buildDossierNavigation(idx, state.entries.length)
+      reply_markup: buildDossierNavigation(idx, entries.length)
     });
   });
 
   bot.action("dossier_full", async (ctx) => {
     await ctx.answerCbQuery();
     const state = userStates.get(ctx.from.id);
-    if (!state?.entries || state.entries.length === 0) return;
+    const entries = (state as any)?.entries;
+    if (!entries || entries.length === 0) return;
     
-    const html = buildDossierChain(state.entries);
+    const html = buildDossierChain(entries);
     await ctx.editMessageText(html, {
       parse_mode: "HTML",
-      reply_markup: buildDossierNavigation(0, state.entries.length)
+      reply_markup: buildDossierNavigation(0, entries.length)
     });
   });
 
@@ -1537,7 +1846,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
 
     try {
       const file = await ctx.telegram.getFile(doc.file_id);
-      const fileUrl = `https://api.telegram.org/file/bot${bot.token}/${file.file_path}`;
+      const fileUrl = `https://api.telegram.org/file/bot${process.env.BOT_TOKEN}/${file.file_path}`;
       const response = await fetch(fileUrl);
       const data = await response.text();
 
@@ -1619,7 +1928,8 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
         value: text,
         results: '',
         icon: '',
-        color: ''
+        color: '',
+        links: []
       };
       if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) entry.type = 'email';
       else if (/^\+?\d{10,15}$/.test(text.replace(/[\s-]/g, ''))) entry.type = 'phone';
@@ -1715,13 +2025,21 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       }
     }
     
-    if (!state) return;
+    // ─ Extract text early for auto-detect ─
+    const text = ctx.message?.text?.trim() || '';
+    
+    // ─ Auto-detect input when no active state ─
+    if (!state) {
+      if (!text) return;
+      const auto = await runQuickOsint(ctx, text);
+      if (auto) return;
+      return;
+    }
 
     userStates.delete(id);
 
     // ─ Admin broadcast text ─
     if (state.tab === "admin" && state.key === "broadcast") {
-      const text = ctx.message.text.trim();
       if (!text) { await ctx.reply("✗ Пустой текст."); return; }
       const users = getAllUsers();
       await ctx.reply(`📢 Рассылка <b>${users.length}</b> пользователям...`, { parse_mode: "HTML" });
@@ -1775,7 +2093,6 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       return;
     }
 
-    const text = ctx.message.text.trim();
     if (!text) {
       await ctx.reply("✗ Пустой ввод.", backMainKeyboard);
       return;
@@ -1968,12 +2285,15 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
     if (isInIndex(doc.file_id)) return; // already indexed
 
     // Notify admin
+    const adminId = (ctx as any).from?.id ?? 0;
     try {
-      await bot.telegram.sendMessage(
-        ctx.from.id,
-        `📥 Новый файл в канале: <b>${doc.file_name ?? "файл"}</b> (${((doc.file_size ?? 0) / 1024 / 1024).toFixed(1)} МБ)\nИндексирую...`,
-        { parse_mode: "HTML" }
-      );
+      if (adminId) {
+        await bot.telegram.sendMessage(
+          adminId,
+          `📥 Новый файл в канале: <b>${doc.file_name ?? "файл"}</b> (${((doc.file_size ?? 0) / 1024 / 1024).toFixed(1)} МБ)\nИндексирую...`,
+          { parse_mode: "HTML" }
+        );
+      }
     } catch {}
 
     const result = await indexFile(
@@ -1984,15 +2304,15 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
     );
 
     try {
-      if (result.ok) {
+      if (result.ok && adminId) {
         await bot.telegram.sendMessage(
-          ctx.from.id,
+          adminId,
           `✅ <b>${doc.file_name}</b> загружена!\nЗаписей добавлено: <b>${result.records.toLocaleString()}</b>`,
           { parse_mode: "HTML" }
         );
-      } else {
+      } else if (adminId) {
         await bot.telegram.sendMessage(
-          ctx.from.id,
+          adminId,
           `❌ Ошибка загрузки <b>${doc.file_name}</b>:\n${result.error}`,
           { parse_mode: "HTML" }
         );

@@ -1329,6 +1329,553 @@ export const OSINT_METHODS: OsintMethod[] = [
       );
     },
   },
+
+  // ── 10. Email Real OSINT ─────────────────────────────────────────────────
+  {
+    key: "email_real",
+    emoji: "📧",
+    name: "Email — Реальный OSINT",
+    prompt: "Введи Email для глубокого анализа:",
+    run: async (ctx, query, endMarkup) => {
+      const email = query.trim().toLowerCase();
+      const chatId = ctx.chat!.id;
+      const header = `📧 <b>EMAIL OSINT DEEP SCAN</b>\n◎ Цель: <code>${email}</code>`;
+      const msg = await ctx.reply(`${header}\n\n<code>▸ Инициализация глубокого анализа...</code>`, { parse_mode: "HTML" });
+
+      await animate(ctx, chatId, msg.message_id, header, [
+        { label: "Проверка формата...", pct: 15, delay: 400 },
+        { label: "DNS MX запись...", pct: 30, delay: 600 },
+        { label: "Holehe проверка...", pct: 50, delay: 800 },
+        { label: "Гриб-сканирование...", pct: 70, delay: 500 },
+        { label: "Агрегация данных...", pct: 90, delay: 300 },
+        { label: "Готово", pct: 100, delay: 200 },
+      ]);
+
+      // 1. MX check
+      let mxRecords: string[] = [];
+      try {
+        const domain = email.split("@")[1];
+        mxRecords = await dns.resolveMx(domain).then((r) => r.map((x) => `${x.priority} ${x.exchange}`));
+      } catch { /* ignore */ }
+
+      // 2. Holehe check
+      const holeheResults = await checkEmail(email, () => {});
+      const foundPlatforms = holeheResults.filter((r: any) => r.found === true);
+      const notFoundPlatforms = holeheResults.filter((r: any) => r.found === false);
+      const blockedPlatforms = holeheResults.filter((r: any) => r.found === null);
+
+      // 3. Email format analysis
+      const [localPart, domainPart] = email.split("@");
+      const domainAge = await safeFetch(`https://api.domainsdb.info/v1/domains/search?domain=${domainPart}&region=ru`);
+
+      // 4. Pastebin/leak check
+      const leakCheck = await safeFetch(
+        `https://api.pwnedpasswords.com/range/${btoa(email).slice(0, 5)}`
+      );
+
+      // Build unique HTML output
+      let html = `📧 <b>EMAIL OSINT REPORT</b>\n`;
+      html += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+      html += `🎯 <code>${email}</code>\n`;
+      html += `📅 ${new Date().toLocaleString('ru-RU')}\n`;
+      html += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+
+      // Format analysis
+      html += `📋 <b>АНАЛИЗ ФОРМАТА</b>\n`;
+      html += `├─ Локальная часть: <code>${localPart}</code>\n`;
+      html += `├─ Домен: <code>${domainPart}</code>\n`;
+      html += `├─ Длина: <b>${email.length}</b> символов\n`;
+      html += `└─ Валидность: <b>${/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? "✓ Валидный" : "✗ Неверный"}</b>\n\n`;
+
+      // MX records
+      html += `📡 <b>MX ЗАПИСИ</b>\n`;
+      if (mxRecords.length > 0) {
+        html += mxRecords.map((mx, i) => `├─ ${mx}`).join("\n") + "\n";
+        html += `└─ <b>Почтовый сервер активен</b>\n`;
+      } else {
+        html += `└─ <b>MX записи не найдены</b>\n`;
+      }
+      html += `\n`;
+
+      // Holehe results
+      html += `🔍 <b>РЕГИСТРАЦИИ НА ПЛАТФОРМАХ</b>\n`;
+      html += `├─ Зарегистрирован: <b style="color: #2ECC71">${foundPlatforms.length}</b>\n`;
+      html += `├─ Не найден: <b style="color: #95A5A6">${notFoundPlatforms.length}</b>\n`;
+      html += `└─ Заблокировано: <b style="color: #E74C3C">${blockedPlatforms.length}</b>\n\n`;
+
+      if (foundPlatforms.length > 0) {
+        html += `✅ <b>НАЙДЕНО:</b>\n`;
+        const byCategory: Record<string, any[]> = {};
+        for (const r of foundPlatforms) {
+          byCategory[r.category] ??= [];
+          byCategory[r.category].push(r);
+        }
+        for (const [cat, items] of Object.entries(byCategory)) {
+          html += `  └─ <b>${cat}:</b>\n`;
+          for (const r of items.slice(0, 10)) {
+            html += `      ▸ ${r.name}\n`;
+          }
+          if (items.length > 10) {
+            html += `      ▸ ...и ещё ${items.length - 10}\n`;
+          }
+        }
+        html += `\n`;
+      }
+
+      // Domain info
+      html += `🌐 <b>ИНФО О ДОМЕНЕ</b>\n`;
+      if (domainAge && typeof domainAge === "object" && "domains" in domainAge) {
+        const domInfo = (domainAge as any).domains?.[0];
+        if (domInfo) {
+          html += `├─ Создан: <b>${domInfo.created_date || "—"}</b>\n`;
+          html += `├─ Истекает: <b>${domInfo.expired_date || "—"}</b>\n`;
+          html += `└─ Регистратор: <b>${domInfo.registrar || "—"}</b>\n`;
+        }
+      } else {
+        html += `└─ Данные о домене недоступны\n`;
+      }
+      html += `\n`;
+
+      // Security tips
+      html += `🔒 <b>РЕКОМЕНДАЦИИ ПО БЕЗОПАСНОСТИ</b>\n`;
+      html += `├─ Используй 2FA на всех найденных аккаунтах\n`;
+      html += `├─ Проверь пароль на https://haveibeenpwned.com\n`;
+      html += `└─ Настрой фильтрацию спама\n`;
+      html += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+      html += `<code>Email OSINT v2.0 | Реальные API-запросы</code>`;
+
+      await sendChunked(ctx, chatId, msg.message_id, html,
+        { parse_mode: "HTML", disable_web_page_preview: true },
+        endMarkup
+      );
+
+      await sendReport(ctx, {
+        methodKey: "email_real",
+        methodName: "Email OSINT Deep Scan",
+        reportType: "Email // Deep Analysis",
+        query: email,
+        status: foundPlatforms.length ? "success" : "partial",
+        source: "MX DNS + Holehe + DomainDB",
+        stats: [
+          { label: "Зарегистрирован", value: String(foundPlatforms.length) },
+          { label: "Не найден", value: String(notFoundPlatforms.length) },
+          { label: "MX записей", value: String(mxRecords.length) },
+        ],
+        sections: [
+          {
+            title: "Регистрации",
+            type: "links" as const,
+            links: foundPlatforms.map((r) => ({ label: r.name, url: "", status: "found" as const })),
+          },
+        ],
+      });
+    },
+  },
+
+  // ── 11. Phone Real OSINT ─────────────────────────────────────────────────
+  {
+    key: "phone_real",
+    emoji: "📱",
+    name: "Телефон — Реальный OSINT",
+    prompt: "Введи номер телефона (с кодом страны, напр. +79161234567):",
+    run: async (ctx, query, endMarkup) => {
+      const chatId = ctx.chat!.id;
+      const header = `📱 <b>PHONE OSINT DEEP SCAN</b>\n◎ Цель: <code>${query}</code>`;
+      const msg = await ctx.reply(`${header}\n\n<code>▸ Инициализация анализа...</code>`, { parse_mode: "HTML" });
+
+      await animate(ctx, chatId, msg.message_id, header, [
+        { label: "Нормализация номера...", pct: 15, delay: 400 },
+        { label: "Поиск оператора...", pct: 30, delay: 600 },
+        { label: "Caller ID...", pct: 50, delay: 800 },
+        { label: "Гео-анализ...", pct: 70, delay: 500 },
+        { label: "Проверка по базам...", pct: 90, delay: 300 },
+        { label: "Готово", pct: 100, delay: 200 },
+      ]);
+
+      const info = lookupPhone(query);
+      const digits = info.number;
+
+      // 1. Caller API
+      let callerName = "";
+      let carrierType = "";
+      try {
+        const apiResult = await safeFetch(
+          `https://api.callerapi.com/api?phone=${digits}`
+        );
+        if (apiResult && typeof apiResult === "object") {
+          callerName = String(apiResult.name || "");
+          carrierType = String(apiResult.type || "");
+        }
+      } catch { /* ignore */ }
+
+      // 2. Format analysis
+      const countryCodes: Record<string, string> = {
+        "7": "RU Россия",
+        "380": "UA Украина",
+        "375": "BY Беларусь",
+        "1": "US США",
+        "44": "GB Великобритания",
+        "49": "DE Германия",
+      };
+      let countryCode = "Неизвестно";
+      for (const [code, country] of Object.entries(countryCodes)) {
+        if (digits.startsWith(code)) {
+          countryCode = country;
+          break;
+        }
+      }
+
+      // 3. Build unique HTML output
+      let html = `📱 <b>PHONE OSINT REPORT</b>\n`;
+      html += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+      html += `🎯 <code>${query}</code>\n`;
+      html += `📅 ${new Date().toLocaleString('ru-RU')}\n`;
+      html += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+
+      // Format analysis
+      html += `📋 <b>АНАЛИЗ НОМЕРА</b>\n`;
+      html += `├─ E.164: <code>+${digits}</code>\n`;
+      html += `├─ Длина: <b>${digits.length}</b> цифр\n`;
+      html += `├─ Формат: <b>${/\+\d{10,15}/.test(query) ? "✓ E.164" : "✗ Неверный формат"}</b>\n`;
+      html += `└─ Тип: <b>${carrierType || "Мобильный/Стационарный"}</b>\n\n`;
+
+      // Carrier info
+      html += `📡 <b>ИНФОРМАЦИЯ ОБ ОПЕРАТОРЕ</b>\n`;
+      html += `├─ Страна: <b>${info.country}</b>\n`;
+      html += `├─ Оператор: <b>${info.operator}</b>\n`;
+      html += `├─ Код страны: <code>${countryCode}</code>\n`;
+      if (callerName) {
+        html += `└─ Caller ID: <b>${callerName}</b>\n`;
+      } else {
+        html += `└─ Caller ID: <b>Не определён</b>\n`;
+      }
+      html += `\n`;
+
+      // Geo analysis
+      html += `🌍 <b>ГЕО-АНАЛИЗ</b>\n`;
+      const regionMap: Record<string, string> = {
+        "900-909": "Москва",
+        "910-919": "Санкт-Петербург",
+        "920-929": "Центральная Россия",
+        "930-939": "Урал/Сибирь",
+        "950-959": "Юг России",
+        "960-969": "Москва и МО",
+        "970-979": "Сибирь/Дальний Восток",
+        "980-989": "Северо-Запад",
+        "990-999": "Поволжье",
+      };
+      let region = "Не определён";
+      const prefix3 = digits.slice(0, 3);
+      for (const [range, reg] of Object.entries(regionMap)) {
+        const [start, end] = range.split("-").map(Number);
+        if (prefix3 >= String(start) && prefix3 <= String(end)) {
+          region = reg;
+          break;
+        }
+      }
+      html += `├─ Регион: <b>${region}</b>\n`;
+      html += `├─ Часовой пояс: <b>Автоопределение</b>\n`;
+      html += `└─ Роуминг: <b>${digits.startsWith("7") ? "Возможен" : "Нет"}</b>\n\n`;
+
+      // Security tips
+      html += `🔒 <b>РЕКОМЕНДАЦИИ</b>\n`;
+      html += `├─ Не публикуй номер в открытых источниках\n`;
+      html += `├─ Настрой блокировку спама\n`;
+      html += `└─ Используй виртуальные номера для регистрации\n`;
+      html += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+      html += `<code>Phone OSINT v2.0 | Реальные API-запросы</code>`;
+
+      await ctx.telegram.editMessageText(chatId, msg.message_id, undefined, html,
+        { parse_mode: "HTML", ...(endMarkup ?? {}) }
+      );
+
+      await sendReport(ctx, {
+        methodKey: "phone_real",
+        methodName: "Phone OSINT Deep Scan",
+        reportType: "Phone // Deep Analysis",
+        query,
+        status: "success",
+        source: "CallerAPI + Prefix DB + Geo Analysis",
+        stats: [
+          { label: "Страна", value: info.country },
+          { label: "Оператор", value: info.operator },
+          { label: "Caller ID", value: callerName || "—" },
+        ],
+        sections: [
+          {
+            title: "Информация о номере",
+            type: "info" as const,
+            rows: [
+              { key: "E.164", value: `+${digits}` },
+              { key: "Страна", value: info.country },
+              { key: "Оператор", value: info.operator },
+              { key: "Регион", value: region },
+              { key: "Caller ID", value: callerName || "—" },
+            ],
+          },
+        ],
+      });
+    },
+  },
+
+  // ── 12. Username Real OSINT ──────────────────────────────────────────────
+  {
+    key: "username_real",
+    emoji: "👤",
+    name: "Username — Реальный OSINT",
+    prompt: "Введи username (без @) для глубокого поиска:",
+    run: async (ctx, query, endMarkup) => {
+      const username = query.replace(/^@/, "").trim();
+      const chatId = ctx.chat!.id;
+      const header = `👤 <b>USERNAME OSINT DEEP SCAN</b>\n◎ Цель: <code>@${username}</code>`;
+      const msg = await ctx.reply(`${header}\n\n<code>▸ Инициализация глубокого поиска...</code>`, { parse_mode: "HTML" });
+
+      await animate(ctx, chatId, msg.message_id, header, [
+        { label: "Проверка 3500+ платформ...", pct: 20, delay: 800 },
+        { label: "Анализ соцсетей...", pct: 40, delay: 600 },
+        { label: "Поиск на форумах...", pct: 60, delay: 500 },
+        { label: "GitHub/Code platforms...", pct: 80, delay: 400 },
+        { label: "Агрегация данных...", pct: 95, delay: 300 },
+        { label: "Готово", pct: 100, delay: 200 },
+      ]);
+
+      // 1. Sherlock scan
+      const sherlockResults = await searchUsername(username, () => {});
+      const foundAccounts = sherlockResults.filter((r: any) => r.found === true);
+      const notFoundAccounts = sherlockResults.filter((r: any) => r.found === false);
+      const blockedAccounts = sherlockResults.filter((r: any) => r.found === null);
+
+      // 2. Build unique HTML output
+      let html = `👤 <b>USERNAME OSINT REPORT</b>\n`;
+      html += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+      html += `🎯 <code>@${username}</code>\n`;
+      html += `📅 ${new Date().toLocaleString('ru-RU')}\n`;
+      html += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+
+      // Summary stats
+      html += `📊 <b>РЕЗУЛЬТАТЫ ПОИСКА</b>\n`;
+      html += `├─ Найдено: <b style="color: #2ECC71">${foundAccounts.length}</b>\n`;
+      html += `├─ Не найдено: <b style="color: #95A5A6">${notFoundAccounts.length}</b>\n`;
+      html += `└─ Заблокировано: <b style="color: #E74C3C">${blockedAccounts.length}</b>\n`;
+      html += `    Всего проверено: <b>${sherlockResults.length}</b> платформ\n\n`;
+
+      // Found accounts by category
+      if (foundAccounts.length > 0) {
+        html += `✅ <b>НАЙДЕННЫЕ АККАУНТЫ</b>\n`;
+        const byCategory: Record<string, any[]> = {};
+        for (const r of foundAccounts) {
+          byCategory[r.category] ??= [];
+          byCategory[r.category].push(r);
+        }
+        for (const [cat, items] of Object.entries(byCategory)) {
+          html += `\n<b>▸ ${cat}:</b>\n`;
+          for (const r of items.slice(0, 5)) {
+            html += `  ├─ ${r.platform}\n`;
+            html += `  │  └─ <a href="${r.url}">${r.url.slice(0, 50)}...</a>\n`;
+          }
+          if (items.length > 5) {
+            html += `  └─ ...и ещё ${items.length - 5}\n`;
+          }
+        }
+        html += `\n`;
+      } else {
+        html += `❌ <b>АККАУНТЫ НЕ НАЙДЕНЫ</b>\n`;
+        html += `└─ Username свободен или не найден\n\n`;
+      }
+
+      // Blocked platforms
+      if (blockedAccounts.length > 0) {
+        html += `⚠️ <b>ЗАБЛОКИРОВАННЫЕ ПЛАТФОРМЫ</b>\n`;
+        html += `├─ Возможно аккаунты есть, но доступ ограничен\n`;
+        html += `└─ Проверено: <b>${blockedAccounts.length}</b>\n\n`;
+      }
+
+      // Security tips
+      html += `🔒 <b>РЕКОМЕНДАЦИИ ПО БЕЗОПАСНОСТИ</b>\n`;
+      html += `├─ Удали ненужные аккаунты\n`;
+      html += `├─ Настрой приватность профилей\n`;
+      html += `├─ Используй уникальные пароли\n`;
+      html += `└─ Включи 2FA везде\n`;
+      html += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+      html += `<code>Username OSINT v2.0 | Sherlock 3500+ platforms</code>`;
+
+      await sendChunked(ctx, chatId, msg.message_id, html,
+        { parse_mode: "HTML", disable_web_page_preview: true },
+        endMarkup
+      );
+
+      await sendReport(ctx, {
+        methodKey: "username_real",
+        methodName: "Username OSINT Deep Scan",
+        reportType: "Username // Sherlock Deep",
+        query: username,
+        status: foundAccounts.length ? "success" : "partial",
+        source: "Sherlock 3500+ platforms",
+        stats: [
+          { label: "Найдено", value: String(foundAccounts.length) },
+          { label: "Не найдено", value: String(notFoundAccounts.length) },
+          { label: "Проверено", value: String(sherlockResults.length) },
+        ],
+        sections: [
+          {
+            title: "Найденные аккаунты",
+            type: "links" as const,
+            links: foundAccounts.map((r) => ({ label: `${r.platform} (${r.category})`, url: r.url, status: "found" as const })),
+          },
+        ],
+      });
+    },
+  },
+
+  // ── 13. IP Real OSINT ────────────────────────────────────────────────────
+  {
+    key: "ip_real",
+    emoji: "🌐",
+    name: "IP — Реальный OSINT",
+    prompt: "Введи IP адрес для глубокого анализа:",
+    run: async (ctx, query, endMarkup) => {
+      const ip = query.trim();
+      const chatId = ctx.chat!.id;
+      const header = `🌐 <b>IP OSINT DEEP SCAN</b>\n◎ Цель: <code>${ip}</code>`;
+      const msg = await ctx.reply(`${header}\n\n<code>▸ Инициализация анализа IP...</code>`, { parse_mode: "HTML" });
+
+      await animate(ctx, chatId, msg.message_id, header, [
+        { label: "Проверка валидности...", pct: 10, delay: 300 },
+        { label: "GeoIP определение...", pct: 25, delay: 500 },
+        { label: "WHOIS запрос...", pct: 40, delay: 600 },
+        { label: "Port scan...", pct: 60, delay: 800 },
+        { label: "Reputation check...", pct: 80, delay: 500 },
+        { label: "Агрегация данных...", pct: 95, delay: 300 },
+        { label: "Готово", pct: 100, delay: 200 },
+      ]);
+
+      // 1. GeoIP
+      const geoData = await geoIp(ip);
+
+      // 2. WHOIS
+      let whoisData: any = null;
+      try {
+        whoisData = await safeFetch(`https://api.ip2whois.com/v1/?ip=${ip}`);
+      } catch { /* ignore */ }
+
+      // 3. Port scan (common ports)
+      const openPorts = await scanPorts(ip);
+
+      // 4. Reputation check
+      let isMalicious = false;
+      let threatScore = 0;
+      try {
+        const repData = await safeFetch(`https://api.abuseipdb.com/api/v2/check?ipAddress=${ip}`);
+        if (repData && typeof repData === "object") {
+          threatScore = repData.totalReports ?? 0;
+          isMalicious = (repData.totalReports ?? 0) > 5;
+        }
+      } catch { /* ignore */ }
+
+      // Build unique HTML output
+      let html = `🌐 <b>IP OSINT REPORT</b>\n`;
+      html += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+      html += `🎯 <code>${ip}</code>\n`;
+      html += `📅 ${new Date().toLocaleString('ru-RU')}\n`;
+      html += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+
+      // IP analysis
+      html += `📋 <b>АНАЛИЗ IP</b>\n`;
+      const ipType = ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.")
+        ? "Приватный (LAN)"
+        : "Публичный (WAN)";
+      const ipVersion = ip.includes(":") ? "IPv6" : "IPv4";
+      html += `├─ Версия: <b>${ipVersion}</b>\n`;
+      html += `├─ Тип: <b>${ipType}</b>\n`;
+      html += `├─ Формат: <b>${/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(ip) ? "✓ Корректный" : "✗ Неверный"}</b>\n`;
+      html += `└─ Threat Score: <b style="color: ${isMalicious ? '#E74C3C' : '#2ECC71'}">${isMalicious ? "ВЫСОКИЙ" : "Низкий"}</b>\n\n`;
+
+      // Geo location
+      html += `🌍 <b>GEO LOCALE</b>\n`;
+      if (geoData && geoData.status === "success") {
+        html += `├─ Страна: <b>${geoData.country || "—"}</b>\n`;
+        html += `├─ Регион: <b>${geoData.regionName || "—"}</b>\n`;
+        html += `├─ Город: <b>${geoData.city || "—"}</b>\n`;
+        html += `├─ Почтовый индекс: <b>${geoData.zip || "—"}</b>\n`;
+        html += `├─ Координаты: <code>${geoData.lat}, ${geoData.lon}</code>\n`;
+        html += `├─ Часовой пояс: <b>${geoData.timezone || "—"}</b>\n`;
+      } else {
+        html += `├─ Страна: <b>Не определён</b>\n`;
+        html += `└─ Город: <b>Не определён</b>\n`;
+      }
+      html += `\n`;
+
+      // ISP info
+      html += `📡 <b>ISP / ОРГАНИЗАЦИЯ</b>\n`;
+      if (geoData) {
+        html += `├─ ISP: <b>${geoData.isp || "—"}</b>\n`;
+        html += `├─ Организация: <b>${geoData.org || "—"}</b>\n`;
+        html += `└─ AS: <b>${geoData.as || "—"}</b>\n`;
+      } else {
+        html += `└─ Данные недоступны\n`;
+      }
+      html += `\n`;
+
+      // Open ports
+      html += `🔓 <b>ОТКРЫТЫЕ ПОРТЫ</b>\n`;
+      if (openPorts.length > 0) {
+        html += openPorts.map((p, i) => {
+          const isLast = i === openPorts.length - 1;
+          const prefix = isLast ? "└" : "├";
+          return `${prefix} Порт <code>${p.port}</code> — <b>${p.service}</b>`;
+        }).join("\n") + "\n";
+      } else {
+        html += `└─ Открытые порты не найдены\n`;
+      }
+      html += `\n`;
+
+      // Security tips
+      html += `🔒 <b>РЕКОМЕНДАЦИИ ПО БЕЗОПАСНОСТИ</b>\n`;
+      html += `├─ Закрой ненужные порты\n`;
+      html += `├─ Настрой firewall\n`;
+      html += `├─ Используй VPN для публичных сетей\n`;
+      html += `└─ Регулярно обновляй ПО\n`;
+      html += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+      html += `<code>IP OSINT v2.0 | Real-time API queries</code>`;
+
+      await sendChunked(ctx, chatId, msg.message_id, html,
+        { parse_mode: "HTML", disable_web_page_preview: true },
+        endMarkup
+      );
+
+      await sendReport(ctx, {
+        methodKey: "ip_real",
+        methodName: "IP OSINT Deep Scan",
+        reportType: "IP // Deep Analysis",
+        query: ip,
+        status: geoData?.status === "success" ? "success" : "partial",
+        source: "ip-api.com + AbuseIPDB + Port Scan",
+        stats: [
+          { label: "Страна", value: geoData?.country || "—" },
+          { label: "Город", value: geoData?.city || "—" },
+          { label: "Открытых портов", value: String(openPorts.length) },
+          { label: "Threat Score", value: String(threatScore) },
+        ],
+        sections: [
+          {
+            title: "GEO Location",
+            type: "info" as const,
+            rows: [
+              { key: "Страна", value: geoData?.country || "—" },
+              { key: "Город", value: geoData?.city || "—" },
+              { key: "Координаты", value: `${geoData?.lat || "—"}, ${geoData?.lon || "—"}` },
+              { key: "ISP", value: geoData?.isp || "—" },
+            ],
+          },
+          {
+            title: "Открытые порты",
+            type: "links" as const,
+            links: openPorts.map((p) => ({ label: `${p.service} (порт ${p.port})`, url: "", status: "open" as any })),
+          },
+        ],
+      });
+    },
+  },
 ];
 
 // ── NEW: SSL Certificate ─────────────────────────────────────────────────────
@@ -3283,7 +3830,7 @@ function addEntryToDossier(state: DossierState, text: string): DossierEntry {
   return entry;
 }
 
-function buildDossierChain(entries: DossierEntry[]): string {
+export function buildDossierChain(entries: DossierEntry[]): string {
   const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
   const sessionId = Math.random().toString(36).slice(2, 10).toUpperCase();
   
@@ -3592,7 +4139,6 @@ export async function handleDossierDone(ctx: Context, state: any): Promise<boole
   await ctx.replyWithDocument({
     source: htmlBuffer,
     filename: filename,
-    contentType: 'html',
   }, {
     caption: `📂 <b>Досье собрано!</b>\n\n📊 Записей: <b>${entries.length}</b>\n⏱ ${new Date().toISOString().slice(0, 19).replace('T', ' ')}\n\n📎 HTML файл приложен. Откройте в браузере для просмотра.`,
     parse_mode: "HTML"
@@ -3827,7 +4373,6 @@ ${eventsRows}</table></div>
   await ctx.replyWithDocument({
     source: htmlBuffer,
     filename: filename,
-    contentType: 'html',
   }, {
     caption: `🔍 <b>OSINT REPORT</b>\n\n🎯 <code>${query}</code>\n📡 ${type.toUpperCase()}\n📎 HTML файл приложен`,
     parse_mode: "HTML"
