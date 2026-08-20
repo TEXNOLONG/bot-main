@@ -1797,7 +1797,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
         `🔑 <b>Session файлы</b>\n\n` +
         `Всего: <b>${stats.total}</b> | Активных: <b>${stats.active}</b> | Ошибок: <b>${stats.errors}</b>\n\n` +
         `<b>Список:</b>\n${list}\n\n` +
-        `<i>Отправь .session файл для загрузки или /session_upload для ввода токена</i>`,
+        `<i>Загрузка доступна только готовым .session-файлом. Коды, пароли и токены через чат не принимаются.</i>`,
         { parse_mode: "HTML", ...adminKeyboard }
       );
     } catch {
@@ -1805,7 +1805,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
         `🔑 <b>Session файлы</b>\n\n` +
         `Всего: <b>${stats.total}</b> | Активных: <b>${stats.active}</b> | Ошибок: <b>${stats.errors}</b>\n\n` +
         `<b>Список:</b>\n${list}\n\n` +
-        `<i>Отправь .session файл для загрузки или /session_upload для ввода токена</i>`,
+        `<i>Загрузка доступна только готовым .session-файлом. Коды, пароли и токены через чат не принимаются.</i>`,
         { parse_mode: "HTML", ...adminKeyboard }
       );
     }
@@ -1848,10 +1848,35 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       const file = await ctx.telegram.getFile(doc.file_id);
       const fileUrl = `https://api.telegram.org/file/bot${process.env.BOT_TOKEN}/${file.file_path}`;
       const response = await fetch(fileUrl);
-      const data = await response.text();
+       const raw = await response.text();
+       if (raw.length > 2_000_000) {
+         await ctx.reply("✗ Session-файл слишком большой (лимит 2 МБ).", { parse_mode: "HTML", ...adminKeyboard });
+         return;
+       }
 
-      const filename = doc.file_name;
-      const saved = saveSession(filename, data);
+       let sessionData: any;
+       try {
+         sessionData = JSON.parse(raw);
+       } catch {
+         await ctx.reply(
+           `✗ Файл отклонён: принимается только JSON-экспорт готовой сессии.\n` +
+           `Не отправляй в чат коды, пароли или токены.`,
+           { parse_mode: "HTML", ...adminKeyboard }
+         );
+         return;
+       }
+       const auth = sessionData?.session?.auth ?? sessionData?.authorization;
+       if (!sessionData || typeof sessionData !== "object" || !auth || typeof auth !== "object") {
+         await ctx.reply(
+           `✗ Файл отклонён: не найден блок <code>session.auth</code> или <code>authorization</code>.`,
+           { parse_mode: "HTML", ...adminKeyboard }
+         );
+         return;
+       }
+
+       const safeName = path.basename(doc.file_name).replace(/[^a-zA-Z0-9._-]/g, "_");
+       const filename = `session_${Date.now()}_${safeName}`;
+       const saved = saveSession(filename, sessionData);
 
       if (saved) {
         const sessions = listSessions();
@@ -2058,33 +2083,15 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       return;
     }
 
-    // ─ Admin session upload text ─
+    // ─ Admin session upload text: never accept credentials or tokens in chat ─
     if (state.tab === "admin" && state.key === "session_upload") {
       userStates.delete(id);
-      // Try to parse as session JSON or token
-      let sessionData: any;
-      let filename: string;
-      try {
-        sessionData = JSON.parse(text);
-        filename = `session_${Date.now()}.session`;
-      } catch {
-        // Treat as bot token
-        sessionData = { authorization: { user_id: 0, bot_token: text } };
-        filename = `token_${Date.now()}.session`;
-      }
-      const saved = saveSession(filename, sessionData);
-      if (saved) {
-        const stats = getSessionStats();
-        await ctx.reply(
-          `✓ <b>Session сохранена!</b>\n\n` +
-          `Файл: <code>${filename}</code>\n` +
-          `Всего сессий: <b>${stats.total}</b>\n` +
-          `Активных: <b>${stats.active}</b>`,
-          { parse_mode: "HTML", ...adminKeyboard }
-        );
-      } else {
-        await ctx.reply(`✗ Ошибка сохранения.`, { parse_mode: "HTML", ...adminKeyboard });
-      }
+      await ctx.reply(
+        `✗ <b>Текстовая загрузка отключена</b>\n\n` +
+        `Коды, пароли, email и Telegram-токены через чат не принимаются.\n` +
+        `Отправь готовый файл с расширением <code>.session</code> как документ.`,
+        { parse_mode: "HTML", ...adminKeyboard }
+      );
       return;
     }
 
