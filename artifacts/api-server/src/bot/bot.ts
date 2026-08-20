@@ -1797,7 +1797,9 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
         `🔑 <b>Session файлы</b>\n\n` +
         `Всего: <b>${stats.total}</b> | Активных: <b>${stats.active}</b> | Ошибок: <b>${stats.errors}</b>\n\n` +
         `<b>Список:</b>\n${list}\n\n` +
-        `<i>Загрузка доступна только готовым .session-файлом. Коды, пароли и токены через чат не принимаются.</i>`,
+        `<i>Отправляй только готовый JSON-файл с расширением .session как документ. ` +
+        `Личные бинарные Telethon/Pyrogram-сессии несовместимы с Bot API. ` +
+        `Коды, пароли и токены отдельным сообщением не принимаются.</i>`,
         { parse_mode: "HTML", ...adminKeyboard }
       );
     } catch {
@@ -1805,7 +1807,9 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
         `🔑 <b>Session файлы</b>\n\n` +
         `Всего: <b>${stats.total}</b> | Активных: <b>${stats.active}</b> | Ошибок: <b>${stats.errors}</b>\n\n` +
         `<b>Список:</b>\n${list}\n\n` +
-        `<i>Загрузка доступна только готовым .session-файлом. Коды, пароли и токены через чат не принимаются.</i>`,
+        `<i>Отправляй только готовый JSON-файл с расширением .session как документ. ` +
+        `Личные бинарные Telethon/Pyrogram-сессии несовместимы с Bot API. ` +
+        `Коды, пароли и токены отдельным сообщением не принимаются.</i>`,
         { parse_mode: "HTML", ...adminKeyboard }
       );
     }
@@ -2444,8 +2448,9 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
     await ctx.reply(
       `🔑 <b>Загрузка session файла</b>\n\n` +
       `Отправь .session файл в чат с ботом.\n\n` +
-      `Формат: JSON с полем session.auth или authorization.\n\n` +
-      `<i>После загрузки сессия будет доступна для реальной отправки жалоб</i>`,
+       `Формат: JSON с полем session.auth или authorization.\n` +
+       `Бинарные сессии личного аккаунта здесь не поддерживаются.\n\n` +
+       `<i>После загрузки проверяется только совместимый Bot API-дескриптор.</i>`,
       { parse_mode: "HTML" }
     );
   });
