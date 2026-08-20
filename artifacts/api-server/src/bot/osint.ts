@@ -5,6 +5,7 @@
 import fetch from "node-fetch";
 import dns from "dns/promises";
 import net from "net";
+import tls from "tls";
 import { progressBar, sleep, fakeMac, fakeIP, fakeUserAgent, FAKE_CITIES } from "./visual.js";
 import { formatDate } from "./visual.js";
 import { checkEmail, HOLEHE_TOTAL } from "./holehe.js";
@@ -43,6 +44,92 @@ export async function safeFetch(url: string, opts: any = {}): Promise<any> {
   } catch {
     return null;
   }
+}
+
+function normalizeDomain(raw: string): string | null {
+  const value = raw.trim().replace(/^https?:\/\//i, "").split("/")[0]?.split(":")[0]?.toLowerCase();
+  if (!value || value.length > 253 || !value.includes(".") || !/^[a-z0-9.-]+$/.test(value)) {
+    return null;
+  }
+  if (value.startsWith(".") || value.endsWith(".") || value.includes("..")) return null;
+  return value;
+}
+
+function htmlEscape(value: unknown): string {
+  return String(value ?? "—")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function fetchText(
+  url: string,
+  opts: any = {}
+): Promise<{ ok: boolean; status: number; headers: Record<string, string>; text: string } | null> {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    const response = await fetch(url, {
+      ...opts,
+      signal: ctrl.signal as any,
+      redirect: "follow",
+      headers: { "User-Agent": UA, ...(opts.headers ?? {}) },
+    });
+    clearTimeout(timer);
+    const headers: Record<string, string> = {};
+    response.headers.forEach((value, key) => { headers[key.toLowerCase()] = value; });
+    return { ok: response.ok, status: response.status, headers, text: await response.text() };
+  } catch {
+    return null;
+  }
+}
+
+function getTlsCertificate(hostname: string): Promise<{
+  authorized: boolean;
+  authorizationError?: string;
+  subject?: string;
+  issuer?: string;
+  validFrom?: string;
+  validTo?: string;
+  serialNumber?: string;
+  fingerprint256?: string;
+  subjectAltName?: string;
+} | null> {
+  return new Promise((resolve) => {
+    const socket = tls.connect({
+      host: hostname,
+      port: 443,
+      servername: hostname,
+      rejectUnauthorized: false,
+      timeout: 8000,
+    });
+    let settled = false;
+    const finish = (value: any) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(value);
+    };
+    socket.once("secureConnect", () => {
+      const cert = socket.getPeerCertificate();
+      finish(cert?.subject
+        ? {
+            authorized: socket.authorized,
+            authorizationError: socket.authorizationError ?? undefined,
+            subject: cert.subject?.CN,
+            issuer: cert.issuer?.CN,
+            validFrom: cert.valid_from,
+            validTo: cert.valid_to,
+            serialNumber: cert.serialNumber,
+            fingerprint256: cert.fingerprint256,
+            subjectAltName: cert.subjectaltname,
+          }
+        : null);
+    });
+    socket.once("timeout", () => finish(null));
+    socket.once("error", () => finish(null));
+  });
 }
 
 async function animate(
@@ -1896,7 +1983,8 @@ OSINT_METHODS.push({
       { label: "Готово", pct: 100, delay: 300 },
     ]);
 
-    // Use crt.sh JSON API for certificate transparency logs
+    const tlsCert = await getTlsCertificate(domain);
+    // Also use crt.sh JSON API for certificate transparency logs.
     const crtData = await safeFetch(`https://crt.sh/?q=${encodeURIComponent(domain)}&output=json`);
     const dnsData = await safeFetch(`http://ip-api.com/json/${encodeURIComponent(domain)}?fields=status,country,countryCode,isp,org`);
 
@@ -1929,8 +2017,18 @@ OSINT_METHODS.push({
       serverText = `\n<b>▸ Сервер:</b>\n◈ ISP: <b>${dnsData.isp}</b>\n[${dnsData.countryCode}] Страна: <b>${dnsData.country}</b>\n`;
     }
 
+    const tlsText = tlsCert
+      ? `\n<b>▸ TLS handshake:</b>\n` +
+        `◆ CN: <b>${htmlEscape(tlsCert.subject)}</b>\n` +
+        `▸ Эмитент: <b>${htmlEscape(tlsCert.issuer)}</b>\n` +
+        `▣ Действителен: <code>${htmlEscape(tlsCert.validFrom)} — ${htmlEscape(tlsCert.validTo)}</code>\n` +
+        `◎ Проверка цепочки: <b>${tlsCert.authorized ? "✓ OK" : `✗ ${htmlEscape(tlsCert.authorizationError || "ошибка")}`}</b>\n` +
+        `◈ SAN: <code>${htmlEscape(tlsCert.subjectAltName)}</code>\n`
+      : `\n✗ <b>TLS-соединение установить не удалось.</b>\n`;
+
     await sendChunked(ctx, chatId, msg.message_id,
       `◆ <b>SSL/TLS: ${domain}</b>\n━━━━━━━━━━━━━━━━━━━━\n` +
+      tlsText +
       certText +
       serverText +
       (domainsFound.length > 0
@@ -1941,6 +2039,132 @@ OSINT_METHODS.push({
       { parse_mode: "HTML" },
       endMarkup
     );
+  },
+} as OsintMethod);
+
+// ── Safe domain posture checks ────────────────────────────────────────────────
+OSINT_METHODS.push({
+  key: "spf_dmarc",
+  emoji: "✉",
+  name: "SPF / DMARC",
+  prompt: "Введи домен для проверки SPF и DMARC:",
+  run: async (ctx, query, endMarkup) => {
+    const chatId = ctx.chat!.id;
+    const domain = normalizeDomain(query);
+    if (!domain) {
+      await ctx.reply("✗ Укажи корректный домен, например <code>example.com</code>.", { parse_mode: "HTML", ...endMarkup });
+      return;
+    }
+    const header = buildChainHeader("SPF / DMARC", domain, "✉");
+    const msg = await ctx.reply(`${header}\n\n<code>▸ Читаем DNS TXT-записи...</code>`, { parse_mode: "HTML" });
+    const readTxt = async (name: string): Promise<string[]> => {
+      try { return (await dns.resolveTxt(name)).map((parts) => parts.join("")); } catch { return []; }
+    };
+    const [rootTxt, dmarcTxt] = await Promise.all([readTxt(domain), readTxt(`_dmarc.${domain}`)]);
+    const spf = rootTxt.find((record) => /^v=spf1\b/i.test(record));
+    const dmarc = dmarcTxt.find((record) => /^v=dmarc1\b/i.test(record));
+    const policy = dmarc?.match(/\bp=([^\s;]+)/i)?.[1] ?? "не задана";
+    let text = header + `\n\n<b>▸ SPF:</b>\n`;
+    text += spf
+      ? `✓ Найдена запись\n<code>${htmlEscape(spf.slice(0, 900))}</code>\n`
+      : `✗ Запись SPF не найдена\n`;
+    text += `\n<b>▸ DMARC:</b>\n`;
+    text += dmarc
+      ? `✓ Найдена запись\n  Политика: <b>${htmlEscape(policy)}</b>\n<code>${htmlEscape(dmarc.slice(0, 900))}</code>\n`
+      : `✗ Запись DMARC не найдена\n`;
+    text += buildChainStats([
+      { label: "SPF", value: spf ? "найден" : "нет", color: spf ? "green" : "red" },
+      { label: "DMARC", value: dmarc ? policy : "нет", color: dmarc ? "green" : "red" },
+    ]);
+    text += buildChainFooter("DNS TXT records");
+    await sendChunked(ctx, chatId, msg.message_id, text, { parse_mode: "HTML" }, endMarkup);
+  },
+} as OsintMethod);
+
+OSINT_METHODS.push({
+  key: "web_discovery",
+  emoji: "▤",
+  name: "Robots / Sitemap",
+  prompt: "Введи домен для анализа robots.txt и sitemap:",
+  run: async (ctx, query, endMarkup) => {
+    const chatId = ctx.chat!.id;
+    const domain = normalizeDomain(query);
+    if (!domain) {
+      await ctx.reply("✗ Укажи корректный домен, например <code>example.com</code>.", { parse_mode: "HTML", ...endMarkup });
+      return;
+    }
+    const header = buildChainHeader("ROBOTS / SITEMAP", domain, "▤");
+    const msg = await ctx.reply(`${header}\n\n<code>▸ Проверяем публичные файлы сайта...</code>`, { parse_mode: "HTML" });
+    const robotsUrl = `https://${domain}/robots.txt`;
+    const robots = await fetchText(robotsUrl);
+    const sitemapUrls = new Set<string>();
+    if (robots?.ok) {
+      for (const line of robots.text.split(/\r?\n/)) {
+        const match = line.match(/^\s*sitemap:\s*(\S+)/i);
+        if (match?.[1]) sitemapUrls.add(match[1]);
+      }
+    }
+    if (sitemapUrls.size === 0) sitemapUrls.add(`https://${domain}/sitemap.xml`);
+    const sitemapResults = await Promise.all(Array.from(sitemapUrls).slice(0, 3).map(async (url) => ({
+      url,
+      response: await fetchText(url, { headers: { Accept: "application/xml,text/xml,text/plain" } }),
+    })));
+    const availableSitemaps = sitemapResults.filter((item) => item.response?.ok);
+    const urlCount = availableSitemaps.reduce((total, item) => (total + (item.response?.text.match(/<loc\b/gi)?.length ?? 0)), 0);
+    let text = header + `\n\n<b>▸ robots.txt:</b>\n`;
+    text += robots?.ok
+      ? `✓ Доступен (<code>${robots.status}</code>)\n` +
+        `  Sitemap-ссылок: <b>${sitemapUrls.size}</b>\n` +
+        `  User-agent блоков: <b>${(robots.text.match(/^\s*user-agent:/gim) ?? []).length}</b>\n` +
+        `<code>${htmlEscape(robots.text.split(/\r?\n/).filter((line) => line.trim() && !line.trim().startsWith("#")).slice(0, 12).join("\n").slice(0, 1200))}</code>\n`
+      : `✗ Недоступен${robots ? ` (<code>${robots.status}</code>)` : ""}\n`;
+    text += `\n<b>▸ Sitemap:</b>\n`;
+    text += availableSitemaps.length
+      ? `✓ Доступно: <b>${availableSitemaps.length}</b>, URL в XML: <b>${urlCount}</b>\n` +
+        availableSitemaps.map((item) => `  ▸ <a href="${htmlEscape(item.url)}">${htmlEscape(item.url)}</a>`).join("\n") + "\n"
+      : `✗ Sitemap не найден\n`;
+    text += buildChainFooter("public robots.txt / sitemap.xml");
+    await sendChunked(ctx, chatId, msg.message_id, text, { parse_mode: "HTML", disable_web_page_preview: true }, endMarkup);
+  },
+} as OsintMethod);
+
+OSINT_METHODS.push({
+  key: "security_headers",
+  emoji: "🛡",
+  name: "Security Headers",
+  prompt: "Введи домен для анализа HTTP security-заголовков:",
+  run: async (ctx, query, endMarkup) => {
+    const chatId = ctx.chat!.id;
+    const domain = normalizeDomain(query);
+    if (!domain) {
+      await ctx.reply("✗ Укажи корректный домен, например <code>example.com</code>.", { parse_mode: "HTML", ...endMarkup });
+      return;
+    }
+    const header = buildChainHeader("SECURITY HEADERS", domain, "🛡");
+    const msg = await ctx.reply(`${header}\n\n<code>▸ Получаем HTTPS-ответ...</code>`, { parse_mode: "HTML" });
+    const response = await fetchText(`https://${domain}/`, { headers: { Accept: "text/html,application/xhtml+xml" } });
+    const checks = [
+      ["Strict-Transport-Security", "HSTS", "high"],
+      ["Content-Security-Policy", "CSP", "high"],
+      ["X-Content-Type-Options", "X-Content-Type-Options", "medium"],
+      ["X-Frame-Options", "X-Frame-Options", "medium"],
+      ["Referrer-Policy", "Referrer-Policy", "low"],
+      ["Permissions-Policy", "Permissions-Policy", "low"],
+      ["Cross-Origin-Opener-Policy", "COOP", "low"],
+    ] as const;
+    let present = 0;
+    let text = header + "\n\n";
+    text += response
+      ? `<b>▸ HTTP:</b> <code>${response.status}</code>\n`
+      : `✗ HTTPS-ответ не получен\n`;
+    for (const [name, label, severity] of checks) {
+      const value = response?.headers[name.toLowerCase()];
+      if (value) present++;
+      text += `${value ? "✓" : "✗"} <b>${label}</b>${value ? `: <code>${htmlEscape(value.slice(0, 260))}</code>` : ` — отсутствует (${severity})`}\n`;
+    }
+    text += buildChainStats([{ label: "Заголовков найдено", value: `${present}/${checks.length}`, color: present >= 5 ? "green" : "red" }]);
+    text += buildChainFooter("HTTPS response headers");
+    await sendChunked(ctx, chatId, msg.message_id, text, { parse_mode: "HTML" }, endMarkup);
   },
 } as OsintMethod);
 

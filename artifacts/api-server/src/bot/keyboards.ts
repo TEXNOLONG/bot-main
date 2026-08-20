@@ -145,6 +145,11 @@ export const osintNetworkKeyboard = Markup.inlineKeyboard([
     Markup.button.callback("◈ ASN Intelligence", "osint_asni"),
     Markup.button.callback("▶ URL Scanner", "osint_urlscan"),
   ],
+  [
+    Markup.button.callback("✉ SPF / DMARC", "osint_spf_dmarc"),
+    Markup.button.callback("▤ Robots / Sitemap", "osint_web_discovery"),
+  ],
+  [Markup.button.callback("🛡 Security Headers", "osint_security_headers")],
   [Markup.button.callback("◀ Назад", "osint_keyboard")],
 ]);
 

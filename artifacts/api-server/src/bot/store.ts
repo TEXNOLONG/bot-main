@@ -24,6 +24,9 @@ export interface UserStats {
   firstSeen: number;
   lastSeen: number;
   operations: number;
+  xp?: number;
+  level?: number;
+  dailyLast?: number;
 }
 
 export interface UserAgreement {
@@ -179,6 +182,41 @@ export function incrementOps(userId: number): void {
     u.operations = (u.operations ?? 0) + 1;
     scheduleSave();
   }
+}
+
+// ─── XP and daily rewards ─────────────────────────────────────────────────────
+
+export function xpToNextLevel(xp: number): number {
+  const level = Math.max(1, Math.floor(xp / 100) + 1);
+  return level * 100 - xp;
+}
+
+export function getLevelName(level: number): string {
+  const names = ["Новичок", "Следопыт", "Аналитик", "Исследователь", "Эксперт", "Мастер OSINT"];
+  return names[Math.min(Math.max(level, 1) - 1, names.length - 1)] ?? names[0];
+}
+
+export function addXP(userId: number, amount: number): { xp: number; level: number } {
+  const user = _store.users[userId];
+  if (!user) return { xp: 0, level: 1 };
+  user.xp = Math.max(0, (user.xp ?? 0) + amount);
+  user.level = Math.floor(user.xp / 100) + 1;
+  scheduleSave();
+  return { xp: user.xp, level: user.level };
+}
+
+export function canClaimDaily(userId: number): boolean {
+  const last = _store.users[userId]?.dailyLast ?? 0;
+  return Date.now() - last >= 24 * 60 * 60 * 1000;
+}
+
+export function claimDaily(userId: number): { xp: number; level: number } {
+  const user = _store.users[userId];
+  if (!user || !canClaimDaily(userId)) {
+    return { xp: user?.xp ?? 0, level: user?.level ?? 1 };
+  }
+  user.dailyLast = Date.now();
+  return addXP(userId, 25);
 }
 
 export function getUserStats(userId: number): UserStats | null {
