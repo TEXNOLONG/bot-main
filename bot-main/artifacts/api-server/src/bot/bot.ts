@@ -66,7 +66,7 @@ import { getCache, setCache, getCacheStats, cleanupCache, clearAllCache } from "
 import { SNOS_METHODS, SNOS_MAP } from "./snos.js";
 import { OSINT_METHODS, OSINT_MAP, handleDossierDone, runSmartOsint, safeFetch, type DossierEntry, TYPE_CONFIG, buildDossierNavigation, buildDossierChain } from "./osint.js";
 import { TOOLS, TOOLS_MAP } from "./tools.js";
-import { formatDate, timeLeft, progressBar } from "./visual.js";
+import { formatDate, timeLeft, progressBar, escapeHtml } from "./visual.js";
 import { emailStressTest, addEmail, removeEmail, getEmails } from "./emailstress.js";
 import { logger } from "../lib/logger.js";
 import { listSessions, saveSession, getSessionStats } from "./session-manager.js";
@@ -487,7 +487,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       `Было записей: <b>${before.total}</b>\n` +
       `Из них просрочено: <b>${before.expired}</b>\n\n` +
       `Все OSINT-данные будут обновлены при следующем запросе.`,
-      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+      { parse_mode: "HTML", ...backMainKeyboard }
     );
   });
 
@@ -510,7 +510,30 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       `2. Передай ID администратору\n` +
       `3. Дождись активации и нажми /start\n\n` +
       `<i>Весь контент исключительно визуальный, для демонстраций.</i>`,
-      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+      { parse_mode: "HTML", ...backMainKeyboard }
+    );
+  });
+
+  // The main menu uses an inline callback, not a slash command.
+  bot.action("help", async (ctx) => {
+    await ctx.answerCbQuery();
+    await editSafe(
+      ctx as any,
+      `📖 <b>Помощь</b>\n\n` +
+      `<b>Навигация:</b>\n` +
+      `◈ СНОС — работа с жалобами и отчётами\n` +
+      `◈ OSINT — проверка открытых источников\n` +
+      `◆ ИНСТРУМЕНТЫ — демонстрационные сценарии\n` +
+      `◉ Профиль — подписка и статистика\n\n` +
+      `<b>Команды:</b>\n` +
+      `/start — главное меню\n` +
+      `/id — показать Telegram ID\n` +
+      `/cancel — отменить текущий ввод\n` +
+      `/help — эта справка\n\n` +
+      `<b>Сессии:</b> импортируй только собственный файл сессии. ` +
+      `Пароли, коды входа и данные чужих аккаунтов бот не принимает.\n\n` +
+      `<i>Если раздел не работает, отправь /help и проверь журнал запуска.</i>`,
+      backMainKeyboard
     );
   });
 
@@ -526,7 +549,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       `• IP → геолокация + репутация\n` +
       `• домен → WHOIS + DNS\n\n` +
       `<i>Или просто напиши текст в чат — бот сам определит!</i>`,
-      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+      { parse_mode: "HTML", ...backMainKeyboard }
     );
   });
 
@@ -557,7 +580,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       `• Быстрый поиск: +5 XP\n` +
       `• Ежедневный бонус: +25 XP\n` +
       `• Каждые 100 XP = новый уровень`,
-      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+      { parse_mode: "HTML", ...backMainKeyboard }
     );
   });
 
@@ -574,7 +597,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
         `⏰ <b>Ежедневный бонус уже получен!</b>\n\n` +
         `Следующий бонус через: <b>${hours}ч ${mins}м</b>\n\n` +
         `💡 Напиши что-нибудь в чат — бот сам определит тип данных и запустит OSINT!`,
-        { parse_mode: "HTML", reply_markup: backMainKeyboard }
+        { parse_mode: "HTML", ...backMainKeyboard }
       );
       return;
     }
@@ -591,7 +614,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       `${tip}\n\n` +
       `━━━━━━━━━━━━━━━━━━━━\n\n` +
       `<i>💡 Совет: просто напиши email, телефон или username в чат — бот сам запустит OSINT!</i>`,
-      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+      { parse_mode: "HTML", ...backMainKeyboard }
     );
   });
 
@@ -600,7 +623,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
     trackUser(ctx.from.id, ctx.from.username, ctx.from.first_name);
     const users = getAllUsers().sort((a, b) => (b.xp ?? 0) - (a.xp ?? 0)).slice(0, 10);
     if (!users.length) {
-      await ctx.reply("≡ Пока нет пользователей в рейтинге.", { parse_mode: "HTML", reply_markup: backMainKeyboard });
+      await ctx.reply("≡ Пока нет пользователей в рейтинге.", { parse_mode: "HTML", ...backMainKeyboard });
       return;
     }
     const myIdx = users.findIndex(u => u.userId === ctx.from.id) + 1;
@@ -623,7 +646,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       text += `Ты ещё не в рейтинге. Начни использовать бота!\n`;
     }
 
-    await ctx.reply(text, { parse_mode: "HTML", reply_markup: backMainKeyboard });
+    await ctx.reply(text, { parse_mode: "HTML", ...backMainKeyboard });
   });
 
   // ══ /tips — случайный OSINT совет ══
@@ -635,7 +658,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       `💡 <b>OSINT Совет дня</b>\n\n` +
       `${tip}\n\n` +
       `+2 XP получено!`,
-      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+      { parse_mode: "HTML", ...backMainKeyboard }
     );
   });
 
@@ -671,7 +694,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       `▓ Снос: <b>${SNOS_METHODS.length}</b> методов\n` +
       `◈ OSINT: <b>${OSINT_METHODS.length}</b> методов\n` +
       `◆ Инструменты: <b>${TOOLS.length}</b> методов`,
-      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+      { parse_mode: "HTML", ...backMainKeyboard }
     );
   });
 
@@ -683,7 +706,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       "Поисковые запросы и тексты сообщений в журнал не записываются.\n\n" +
       "Публично доступны только проверки инфраструктуры и открытых источников. Чувствительные функции отключены по умолчанию. " +
       "Запросить удаление своих данных можно у администратора.",
-      { parse_mode: "HTML", reply_markup: backMainKeyboard },
+      { parse_mode: "HTML", ...backMainKeyboard },
     );
   });
 
@@ -1797,7 +1820,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
         `🔑 <b>Session файлы</b>\n\n` +
         `Всего: <b>${stats.total}</b> | Активных: <b>${stats.active}</b> | Ошибок: <b>${stats.errors}</b>\n\n` +
         `<b>Список:</b>\n${list}\n\n` +
-        `<i>Отправь .session файл для загрузки или /session_upload для ввода токена</i>`,
+        `<i>Импортируй собственный файл сессии через /session_upload. Токены и пароли не принимаются.</i>`,
         { parse_mode: "HTML", ...adminKeyboard }
       );
     } catch {
@@ -1805,7 +1828,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
         `🔑 <b>Session файлы</b>\n\n` +
         `Всего: <b>${stats.total}</b> | Активных: <b>${stats.active}</b> | Ошибок: <b>${stats.errors}</b>\n\n` +
         `<b>Список:</b>\n${list}\n\n` +
-        `<i>Отправь .session файл для загрузки или /session_upload для ввода токена</i>`,
+        `<i>Импортируй собственный файл сессии через /session_upload. Токены и пароли не принимаются.</i>`,
         { parse_mode: "HTML", ...adminKeyboard }
       );
     }
@@ -1850,8 +1873,23 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       const response = await fetch(fileUrl);
       const data = await response.text();
 
-      const filename = doc.file_name;
-      const saved = saveSession(filename, data);
+      let sessionData: unknown;
+      try {
+        sessionData = JSON.parse(data);
+        const auth = (sessionData as any)?.session?.auth ?? (sessionData as any)?.authorization;
+        if (!auth || typeof auth !== "object") throw new Error("unsupported session format");
+      } catch {
+        await ctx.reply(
+          `✗ <b>Файл не распознан</b>\n\n` +
+          `Нужен собственный JSON-файл с полем <code>session.auth</code> ` +
+          `или <code>authorization</code>.`,
+          { parse_mode: "HTML", ...adminKeyboard }
+        );
+        return;
+      }
+
+      const filename = `${String(doc.file_name).replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 96)}`;
+      const saved = saveSession(filename, sessionData);
 
       if (saved) {
         const sessions = listSessions();
@@ -1883,7 +1921,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
     setWelcomeMedia({ fileId, type: "photo" });
     await ctx.reply(`✓ <b>Фото приветствия обновлено!</b>\n\nТеперь оно будет показываться при /start.`, {
       parse_mode: "HTML",
-      reply_markup: adminKeyboard,
+      ...adminKeyboard,
     });
   });
 
@@ -1896,7 +1934,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
     setWelcomeMedia({ fileId, type: "animation" });
     await ctx.reply(`✓ <b>GIF приветствия обновлён!</b>\n\nТеперь он будет показываться при /start.`, {
       parse_mode: "HTML",
-      reply_markup: adminKeyboard,
+      ...adminKeyboard,
     });
   });
 
@@ -2047,7 +2085,11 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       let failed = 0;
       for (const u of users) {
         try {
-          await bot.telegram.sendMessage(u.userId, `📢 <b>Сообщение от администратора:</b>\n\n${text}`, { parse_mode: "HTML" });
+          await bot.telegram.sendMessage(
+            u.userId,
+            `📢 <b>Сообщение от администратора:</b>\n\n${escapeHtml(text)}`,
+            { parse_mode: "HTML" }
+          );
           sent++;
         } catch {
           failed++;
@@ -2061,23 +2103,33 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
     // ─ Admin session upload text ─
     if (state.tab === "admin" && state.key === "session_upload") {
       userStates.delete(id);
-      // Try to parse as session JSON or token
+      // Do not silently turn arbitrary text into a bot-token "session".
+      // That made the old flow accept passwords and then fail later.
       let sessionData: any;
       let filename: string;
       try {
         sessionData = JSON.parse(text);
+        const auth = sessionData?.session?.auth ?? sessionData?.authorization;
+        if (!auth || typeof auth !== "object") {
+          throw new Error("unsupported session format");
+        }
         filename = `session_${Date.now()}.session`;
       } catch {
-        // Treat as bot token
-        sessionData = { authorization: { user_id: 0, bot_token: text } };
-        filename = `token_${Date.now()}.session`;
+        await ctx.reply(
+          `✗ <b>Файл сессии не распознан</b>\n\n` +
+          `Отправь собственный JSON с полем <code>session.auth</code> ` +
+          `или <code>authorization</code>. Номер телефона, пароль и код Telegram ` +
+          `сюда вводить нельзя.`,
+          { parse_mode: "HTML", ...adminKeyboard }
+        );
+        return;
       }
       const saved = saveSession(filename, sessionData);
       if (saved) {
         const stats = getSessionStats();
         await ctx.reply(
           `✓ <b>Session сохранена!</b>\n\n` +
-          `Файл: <code>${filename}</code>\n` +
+          `Файл: <code>${escapeHtml(filename)}</code>\n` +
           `Всего сессий: <b>${stats.total}</b>\n` +
           `Активных: <b>${stats.active}</b>`,
           { parse_mode: "HTML", ...adminKeyboard }
@@ -2434,13 +2486,13 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       return;
     }
     userStates.set(ctx.from.id, { tab: "admin", key: "session_upload", step: "input" });
-    await ctx.reply(
-      `🔑 <b>Загрузка session файла</b>\n\n` +
-      `Отправь .session файл в чат с ботом.\n\n` +
-      `Формат: JSON с полем session.auth или authorization.\n\n` +
-      `<i>После загрузки сессия будет доступна для реальной отправки жалоб</i>`,
-      { parse_mode: "HTML" }
-    );
+      await ctx.reply(
+        `🔑 <b>Импорт собственной session</b>\n\n` +
+        `Отправь JSON-файл с полем <code>session.auth</code> или ` +
+        `<code>authorization</code>.\n\n` +
+        `<b>Не отправляй сюда</b> номер телефона, пароль, код входа или токен.`,
+        { parse_mode: "HTML" }
+      );
   });
 
   // /admins

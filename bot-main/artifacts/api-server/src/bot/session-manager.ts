@@ -86,8 +86,8 @@ export async function sendComplaintViaSession(
   try {
     const tg = bot.telegram;
     await tg.sendMessage(777000, complaint, {
-      reply_markup: Markup.inlineKeyboard([
-        [Markup.button.callback("📎 Ссылка на нарушение", "url", { url: `https://t.me/${targetId}` })],
+      ...Markup.inlineKeyboard([
+        [Markup.button.url("📎 Ссылка на нарушение", `https://t.me/${targetId}`)],
       ]),
     });
     return { ok: true };

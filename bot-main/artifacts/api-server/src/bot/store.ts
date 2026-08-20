@@ -24,6 +24,9 @@ export interface UserStats {
   firstSeen: number;
   lastSeen: number;
   operations: number;
+  xp: number;
+  level: number;
+  dailyLast?: number;
 }
 
 export interface UserAgreement {
@@ -169,6 +172,9 @@ export function trackUser(userId: number, username?: string, firstName?: string)
     firstSeen: existing?.firstSeen ?? now,
     lastSeen: now,
     operations: existing?.operations ?? 0,
+    xp: existing?.xp ?? 0,
+    level: existing?.level ?? 1,
+    dailyLast: existing?.dailyLast,
   };
   scheduleSave();
 }
@@ -259,4 +265,43 @@ export function hasAcceptedAgreement(userId: number, requiredArticles?: string[]
   if (!ag) return false;
   if (!requiredArticles) return true;
   return requiredArticles.every((a) => ag.articles.includes(a));
+}
+
+// ─── Lightweight user progression ────────────────────────────────────────────
+
+export function addXP(userId: number, amount: number): { xp: number; level: number } {
+  const user = _store.users[userId];
+  if (!user) return { xp: 0, level: 1 };
+  const safeAmount = Number.isFinite(amount) ? Math.max(0, Math.floor(amount)) : 0;
+  user.xp = (user.xp ?? 0) + safeAmount;
+  user.level = Math.max(1, Math.floor(user.xp / 100) + 1);
+  scheduleSave();
+  return { xp: user.xp, level: user.level };
+}
+
+export function xpToNextLevel(xp: number): number {
+  const safeXp = Math.max(0, Math.floor(xp || 0));
+  return ((Math.floor(safeXp / 100) + 1) * 100) - safeXp;
+}
+
+export function getLevelName(level: number): string {
+  const names = ["Новичок", "Наблюдатель", "Аналитик", "Исследователь", "Эксперт"];
+  return names[Math.min(Math.max(0, Math.floor(level) - 1), names.length - 1)]!;
+}
+
+export function canClaimDaily(userId: number): boolean {
+  const user = _store.users[userId];
+  if (!user) return false;
+  return !user.dailyLast || Date.now() - user.dailyLast >= 24 * 60 * 60 * 1000;
+}
+
+export function claimDaily(userId: number): { xp: number; level: number } {
+  const user = _store.users[userId];
+  if (!user || !canClaimDaily(userId)) {
+    return { xp: user?.xp ?? 0, level: user?.level ?? 1 };
+  }
+  user.dailyLast = Date.now();
+  const result = addXP(userId, 25);
+  scheduleSave();
+  return result;
 }

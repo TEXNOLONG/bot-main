@@ -8,6 +8,15 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+/** Escape user-controlled text before inserting it into Telegram HTML messages. */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 export const HEADER = `
 ╔══════════════════════════╗
 ║  ███████╗███╗  ██╗ ██████╗ ███████╗  ║

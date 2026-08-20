@@ -11,7 +11,7 @@ export const mainKeyboard = Markup.inlineKeyboard([
     Markup.button.callback("◉ Профиль", "profile"),
   ],
   [
-    Markup.button.callback("[i] О боте", "about"),
+    Markup.button.callback("❔ Помощь", "help"),
     Markup.button.callback("📊 Статистика", "my_stats"),
   ],
 ]);
