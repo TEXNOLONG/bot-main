@@ -179,85 +179,58 @@ export const osintDeepKeyboard = Markup.inlineKeyboard([
 // ─── ИНСТРУМЕНТЫ — подкатегории с пагинацией ──────────────────────────────────
 export const toolsKeyboard = Markup.inlineKeyboard([
   [
-    Markup.button.callback("◇ Web", "tools_cat_web"),
-    Markup.button.callback("◇ Сеть", "tools_cat_network"),
+    Markup.button.callback("🌐 Web", "tools_cat_web"),
+    Markup.button.callback("📋 Данные", "tools_cat_network"),
   ],
   [
-    Markup.button.callback("◇ Безопасность", "tools_cat_security"),
-    Markup.button.callback("◇ Telegram", "tools_cat_telegram"),
+    Markup.button.callback("🔐 Безопасность", "tools_cat_security"),
+    Markup.button.callback("🧩 Форматы", "tools_cat_telegram"),
   ],
   [Markup.button.callback("◀ Назад", "back_main")],
 ]);
 
 export const toolsWebKeyboard = Markup.inlineKeyboard([
   [
-    Markup.button.callback("▣ Email Bomber", "tool_email"),
-    Markup.button.callback("◆ Cookie Stealer", "tool_cookie"),
+    Markup.button.callback("🌐 Анализ URL", "tool_urlcheck"),
+    Markup.button.callback("✉️ Проверка Email", "tool_emailcheck"),
   ],
   [
-    Markup.button.callback("◇ Session Grabber", "tool_session"),
-    Markup.button.callback("◇ WAF Bypass", "tool_waf"),
-  ],
-  [
-    Markup.button.callback("○ Cloud Bypass", "tool_cloud"),
-    Markup.button.callback("▶ Phishing Kit", "tool_phishing"),
-  ],
-  [
-    Markup.button.callback("▶ Credential Phish", "tool_credential_phish"),
-    Markup.button.callback("◈ Hash Cracker", "tool_hash"),
+    Markup.button.callback("📋 HTTP Headers", "tool_headers"),
+    Markup.button.callback("🔎 Regex Tester", "tool_regex"),
   ],
   [Markup.button.callback("◀ Назад", "tools_keyboard")],
 ]);
 
 export const toolsNetworkKeyboard = Markup.inlineKeyboard([
   [
-    Markup.button.callback("◈ Net Sniffer", "tool_sniffer"),
-    Markup.button.callback("◎ WiFi Deauth", "tool_deauth"),
+    Markup.button.callback("🌐 Анализ URL", "tool_urlcheck"),
+    Markup.button.callback("📋 HTTP Headers", "tool_headers"),
   ],
   [
-    Markup.button.callback("▣ IP Spoofer", "tool_spoof"),
-    Markup.button.callback("◎ DNS Spoof", "tool_dns_spoof"),
-  ],
-  [
-    Markup.button.callback("◈ MITM Attack", "tool_man_in_middle"),
-    Markup.button.callback("⊕ Reverse Shell", "tool_reverse_shell"),
+    Markup.button.callback("🔎 Regex Tester", "tool_regex"),
+    Markup.button.callback("✉️ Проверка Email", "tool_emailcheck"),
   ],
   [Markup.button.callback("◀ Назад", "tools_keyboard")],
 ]);
 
 export const toolsSecurityKeyboard = Markup.inlineKeyboard([
   [
-    Markup.button.callback("⊕ Brute Force", "tool_brute"),
-    Markup.button.callback("◆ SQL Injector", "tool_sqlinject"),
+    Markup.button.callback("🔐 Надёжность пароля", "tool_password"),
+    Markup.button.callback("#️⃣ SHA-256", "tool_hash"),
   ],
   [
-    Markup.button.callback("⊕ XSS Scanner", "tool_xss"),
-    Markup.button.callback("◇ Token Grabber", "tool_token"),
-  ],
-  [
-    Markup.button.callback("▪ Keylogger", "tool_keylogger"),
-    Markup.button.callback("◈ Ransomware Sim", "tool_ransomware"),
+    Markup.button.callback("🧩 JSON Formatter", "tool_json"),
+    Markup.button.callback("🔤 Base64", "tool_base64"),
   ],
   [Markup.button.callback("◀ Назад", "tools_keyboard")],
 ]);
 
 export const toolsTelegramKeyboard = Markup.inlineKeyboard([
   [
-    Markup.button.callback("◉ DDoS", "tool_ddos"),
-    Markup.button.callback("▣ Telegram Wiretap", "tool_wiretap"),
+    Markup.button.callback("🧩 JSON Formatter", "tool_json"),
+    Markup.button.callback("🔤 Base64", "tool_base64"),
   ],
-  [
-    Markup.button.callback("⊕ Deepfake Detect", "tool_deepfake_detect"),
-    Markup.button.callback("▪ Data Broker", "tool_data_broker"),
-  ],
-  [
-    Markup.button.callback("◈ Port Scan Pro", "tool_portscan_pro"),
-    Markup.button.callback("▣ Subdomain Enum", "tool_subdomain_enum"),
-  ],
-  [
-    Markup.button.callback("◎ Reverse IP", "tool_reverse_ip"),
-    Markup.button.callback("◇ API Enum", "tool_api_enum"),
-  ],
+  [Markup.button.callback("🔐 Надёжность пароля", "tool_password")],
   [Markup.button.callback("◀ Назад", "tools_keyboard")],
 ]);
 

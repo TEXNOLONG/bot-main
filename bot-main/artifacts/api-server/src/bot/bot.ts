@@ -67,7 +67,7 @@ import { SNOS_METHODS, SNOS_MAP } from "./snos.js";
 import { OSINT_METHODS, OSINT_MAP, handleDossierDone, runSmartOsint, safeFetch, type DossierEntry, TYPE_CONFIG, buildDossierNavigation, buildDossierChain } from "./osint.js";
 import { TOOLS, TOOLS_MAP } from "./tools.js";
 import { formatDate, timeLeft, progressBar, escapeHtml } from "./visual.js";
-import { emailStressTest, addEmail, removeEmail, getEmails } from "./emailstress.js";
+import { removeEmail } from "./emailstress.js";
 import { logger } from "../lib/logger.js";
 import { listSessions, saveSession, getSessionStats } from "./session-manager.js";
 
@@ -2386,14 +2386,10 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       await ctx.reply("[#] Только для администратора.", { parse_mode: "HTML" });
       return;
     }
-    const emails = getEmails();
-    if (!emails.length) {
-      await ctx.reply("≡ Почты не зарегистрированы.\n\n/addemail test@gmail.com пароль", { parse_mode: "HTML" });
-      return;
-    }
     await ctx.reply(
-      `📧 <b>Зарегистрированные почты (${emails.length}):</b>\n\n` +
-      emails.map((e, i) => `${i + 1}. <code>${e.email}</code> — ${e.domain}`).join("\n"),
+      `📧 <b>Почтовые аккаунты</b>\n\n` +
+      `Бот не принимает и не хранит пароли почты.\n` +
+      `Для проверки адреса используй <b>Инструменты → Web → Проверка Email</b>.`,
       { parse_mode: "HTML" }
     );
   });
@@ -2404,19 +2400,12 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       await ctx.reply("[#] Только для администратора.", { parse_mode: "HTML" });
       return;
     }
-    const parts = ctx.message.text.split(/\s+/);
-    if (parts.length < 3) {
-      await ctx.reply("✗ /addemail &lt;email&gt; &lt;пароль&gt;", { parse_mode: "HTML" });
-      return;
-    }
-    const email = parts[1].toLowerCase();
-    const password = parts.slice(2).join(" ");
-    if (!email.includes("@")) {
-      await ctx.reply("✗ Неверный email.");
-      return;
-    }
-    addEmail(email, password);
-    await ctx.reply(`✓ <b>${email}</b> добавлена.\n\nВсего: <b>${getEmails().length}</b>`, { parse_mode: "HTML" });
+    await ctx.reply(
+      `✗ <b>Команда отключена</b>\n\n` +
+      `Нельзя добавлять почтовые аккаунты с паролем через чат.\n` +
+      `Используй локальный инструмент <b>Проверка Email</b>.`,
+      { parse_mode: "HTML" }
+    );
   });
 
   // /delemail test@gmail.com
@@ -2511,57 +2500,10 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       await ctx.reply("[#] Только для администратора.", { parse_mode: "HTML" });
       return;
     }
-    const parts = ctx.message.text.split(/\s+/);
-    if (parts.length < 3) {
-      await ctx.reply("✗ /stress &lt;email&gt; &lt;кол-во&gt;", { parse_mode: "HTML" });
-      return;
-    }
-    const target = parts[1];
-    const count = Math.min(Number(parts[2]) || 10, 200);
-    if (!target.includes("@")) {
-      await ctx.reply("✗ Неверный email.");
-      return;
-    }
-
-    const progressMsg = await ctx.reply(`📧 <b>Стресс-тест запущен</b>\n\nЦель: <code>${target}</code>\nКол-во: <b>${count}</b>\n\n<code>▸ Отправка...</code>`, { parse_mode: "HTML" });
-
-    let lastPct = 0;
-    let currentResult: { sent: number; failed: number } = { sent: 0, failed: 0 };
-    const result = await emailStressTest(
-      target,
-      "Stress Test",
-      "This is a stress test email for checking email server capacity and spam filters.",
-      count,
-      async (i, total) => {
-        const pct = Math.round((i / total) * 100);
-        if (pct > lastPct || i === total) {
-          lastPct = pct;
-          try {
-            await ctx.telegram.editMessageText(
-              ctx.chat!.id, progressMsg.message_id, undefined,
-              `📧 <b>Стресс-тест</b>\n\n` +
-              `Цель: <code>${target}</code>\n` +
-              `Прогресс: <b>${i}/${total}</b> (${pct}%)\n\n` +
-              `<code>▸ Отправка...</code>`,
-              { parse_mode: "HTML" }
-            );
-          } catch {}
-        }
-      }
-    );
-
-    // Update result to include total sent/failed
-    await ctx.telegram.editMessageText(
-      ctx.chat!.id, progressMsg.message_id, undefined,
-      `📧 <b>СТРЕСС-ТЕСТ ЗАВЕРШЁН</b>\n\n` +
-      `<b>▸ Результат:</b>\n` +
-      `Цель: <code>${target}</code>\n` +
-      `Отправлено: <b>${result.sent}</b>\n` +
-      `Ошибок: <b>${result.failed}</b>\n` +
-      `Всего: <b>${count}</b>\n\n` +
-      (result.errors.length > 0
-        ? `<b>▸ Ошибки (первые 5):</b>\n` + result.errors.slice(0, 5).map(e => `  ▸ ${e.slice(0, 80)}`).join("\n")
-        : `✓ Все письма отправлены успешно.`),
+    await ctx.reply(
+      `✗ <b>Почтовый стресс-тест отключён</b>\n\n` +
+      `Он создавал риск спама и не был надёжным способом проверки почты.\n` +
+      `Для локальной проверки используй инструмент <b>Проверка Email</b>.`,
       { parse_mode: "HTML" }
     );
   });
