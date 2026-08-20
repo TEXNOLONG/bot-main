@@ -5,7 +5,7 @@ import {
   searchPhone, searchEmail, searchUsername, searchIp, searchName,
   getStats,
 } from "./mem-db.js";
-import type { Record } from "./mem-db.js";
+import type { Record as DbRecord } from "./mem-db.js";
 
 export type SearchField = "phone" | "email" | "name" | "username" | "ip";
 
@@ -33,7 +33,7 @@ export function normalizeQuery(q: string, field: SearchField): string {
 export interface SearchResult {
   field: SearchField;
   query: string;
-  hits: Record[];
+  hits: DbRecord[];
   totalInDb: number;
 }
 
@@ -42,7 +42,7 @@ export function search(rawQuery: string, limit = 10): SearchResult {
   const query = normalizeQuery(rawQuery, field);
   const { records } = getStats();
 
-  let hits: Record[] = [];
+  let hits: DbRecord[] = [];
   switch (field) {
     case "phone":    hits = searchPhone(query, limit); break;
     case "email":    hits = searchEmail(query, limit); break;
@@ -54,7 +54,7 @@ export function search(rawQuery: string, limit = 10): SearchResult {
   return { field, query, hits, totalInDb: records };
 }
 
-const FIELD_LABELS: Record<SearchField, string> = {
+const FIELD_LABELS: { [field in SearchField]: string } = {
   phone:    "📞 Телефон",
   email:    "📧 Email",
   name:     "👤 Имя/ФИО",

@@ -487,7 +487,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       `Было записей: <b>${before.total}</b>\n` +
       `Из них просрочено: <b>${before.expired}</b>\n\n` +
       `Все OSINT-данные будут обновлены при следующем запросе.`,
-      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+      { parse_mode: "HTML", ...backMainKeyboard }
     );
   });
 
@@ -510,7 +510,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       `2. Передай ID администратору\n` +
       `3. Дождись активации и нажми /start\n\n` +
       `<i>Весь контент исключительно визуальный, для демонстраций.</i>`,
-      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+      { parse_mode: "HTML", ...backMainKeyboard }
     );
   });
 
@@ -526,7 +526,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       `• IP → геолокация + репутация\n` +
       `• домен → WHOIS + DNS\n\n` +
       `<i>Или просто напиши текст в чат — бот сам определит!</i>`,
-      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+      { parse_mode: "HTML", ...backMainKeyboard }
     );
   });
 
@@ -557,7 +557,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       `• Быстрый поиск: +5 XP\n` +
       `• Ежедневный бонус: +25 XP\n` +
       `• Каждые 100 XP = новый уровень`,
-      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+      { parse_mode: "HTML", ...backMainKeyboard }
     );
   });
 
@@ -574,7 +574,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
         `⏰ <b>Ежедневный бонус уже получен!</b>\n\n` +
         `Следующий бонус через: <b>${hours}ч ${mins}м</b>\n\n` +
         `💡 Напиши что-нибудь в чат — бот сам определит тип данных и запустит OSINT!`,
-        { parse_mode: "HTML", reply_markup: backMainKeyboard }
+        { parse_mode: "HTML", ...backMainKeyboard }
       );
       return;
     }
@@ -591,7 +591,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       `${tip}\n\n` +
       `━━━━━━━━━━━━━━━━━━━━\n\n` +
       `<i>💡 Совет: просто напиши email, телефон или username в чат — бот сам запустит OSINT!</i>`,
-      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+        { parse_mode: "HTML", ...backMainKeyboard }
     );
   });
 
@@ -600,7 +600,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
     trackUser(ctx.from.id, ctx.from.username, ctx.from.first_name);
     const users = getAllUsers().sort((a, b) => (b.xp ?? 0) - (a.xp ?? 0)).slice(0, 10);
     if (!users.length) {
-      await ctx.reply("≡ Пока нет пользователей в рейтинге.", { parse_mode: "HTML", reply_markup: backMainKeyboard });
+      await ctx.reply("≡ Пока нет пользователей в рейтинге.", { parse_mode: "HTML", ...backMainKeyboard });
       return;
     }
     const myIdx = users.findIndex(u => u.userId === ctx.from.id) + 1;
@@ -623,7 +623,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       text += `Ты ещё не в рейтинге. Начни использовать бота!\n`;
     }
 
-    await ctx.reply(text, { parse_mode: "HTML", reply_markup: backMainKeyboard });
+    await ctx.reply(text, { parse_mode: "HTML", ...backMainKeyboard });
   });
 
   // ══ /tips — случайный OSINT совет ══
@@ -635,7 +635,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       `💡 <b>OSINT Совет дня</b>\n\n` +
       `${tip}\n\n` +
       `+2 XP получено!`,
-      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+      { parse_mode: "HTML", ...backMainKeyboard }
     );
   });
 
@@ -671,7 +671,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       `▓ Снос: <b>${SNOS_METHODS.length}</b> методов\n` +
       `◈ OSINT: <b>${OSINT_METHODS.length}</b> методов\n` +
       `◆ Инструменты: <b>${TOOLS.length}</b> методов`,
-      { parse_mode: "HTML", reply_markup: backMainKeyboard }
+      { parse_mode: "HTML", ...backMainKeyboard }
     );
   });
 
@@ -683,7 +683,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
       "Поисковые запросы и тексты сообщений в журнал не записываются.\n\n" +
       "Публично доступны только проверки инфраструктуры и открытых источников. Чувствительные функции отключены по умолчанию. " +
       "Запросить удаление своих данных можно у администратора.",
-      { parse_mode: "HTML", reply_markup: backMainKeyboard },
+      { parse_mode: "HTML", ...backMainKeyboard },
     );
   });
 
@@ -1912,7 +1912,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
     setWelcomeMedia({ fileId, type: "photo" });
     await ctx.reply(`✓ <b>Фото приветствия обновлено!</b>\n\nТеперь оно будет показываться при /start.`, {
       parse_mode: "HTML",
-      reply_markup: adminKeyboard,
+      ...adminKeyboard,
     });
   });
 
@@ -1925,7 +1925,7 @@ export function createBot(token: string): { bot: Telegraf; initDb: () => Promise
     setWelcomeMedia({ fileId, type: "animation" });
     await ctx.reply(`✓ <b>GIF приветствия обновлён!</b>\n\nТеперь он будет показываться при /start.`, {
       parse_mode: "HTML",
-      reply_markup: adminKeyboard,
+      ...adminKeyboard,
     });
   });
 

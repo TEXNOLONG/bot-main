@@ -66,7 +66,7 @@ function htmlEscape(value: unknown): string {
 async function fetchText(
   url: string,
   opts: any = {}
-): Promise<{ ok: boolean; status: number; headers: Record<string, string>; text: string } | null> {
+): Promise<{ ok: boolean; status: number; url: string; headers: Record<string, string>; text: string } | null> {
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 8000);
@@ -79,7 +79,7 @@ async function fetchText(
     clearTimeout(timer);
     const headers: Record<string, string> = {};
     response.headers.forEach((value, key) => { headers[key.toLowerCase()] = value; });
-    return { ok: response.ok, status: response.status, headers, text: await response.text() };
+    return { ok: response.ok, status: response.status, url: response.url, headers, text: await response.text() };
   } catch {
     return null;
   }
@@ -2462,6 +2462,52 @@ OSINT_METHODS.push({
   },
 } as OsintMethod);
 
+OSINT_METHODS.push({
+  key: "http_posture",
+  emoji: "↪",
+  name: "HTTP Posture",
+  prompt: "Введи домен для проверки HTTPS-ответа и редиректов:",
+  run: async (ctx, query, endMarkup) => {
+    const chatId = ctx.chat!.id;
+    const domain = normalizeDomain(query);
+    if (!domain) {
+      await ctx.reply("✗ Укажи корректный домен, например <code>example.com</code>.", { parse_mode: "HTML", ...endMarkup });
+      return;
+    }
+    const header = buildChainHeader("HTTP POSTURE", domain, "↪");
+    const msg = await ctx.reply(`${header}\n\n<code>▸ Проверяем HTTPS и редиректы...</code>`, { parse_mode: "HTML" });
+    const response = await fetchText(`https://${domain}/`, { headers: { Accept: "text/html,application/xhtml+xml" } });
+    let text = header + "\n\n";
+    if (!response) {
+      text += "✗ HTTPS-ответ не получен или истёк таймаут\n";
+    } else {
+      const finalUrl = response.url || `https://${domain}/`;
+      const redirected = finalUrl.replace(/\/$/, "") !== `https://${domain}`;
+      const cookie = response.headers["set-cookie"] ?? "";
+      text +=
+        `<b>▸ Ответ:</b> <code>${response.status}</code> ${response.ok ? "✓" : "✗"}\n` +
+        `▸ Финальный URL: <code>${htmlEscape(finalUrl.slice(0, 500))}</code>\n` +
+        `▸ Редирект: <b>${redirected ? "да" : "нет"}</b>\n` +
+        `▸ Content-Type: <code>${htmlEscape(response.headers["content-type"])}</code>\n` +
+        `▸ Server: <code>${htmlEscape(response.headers.server)}</code>\n` +
+        `▸ Set-Cookie: <b>${cookie ? "есть" : "нет"}</b>\n`;
+      if (cookie) {
+        const cookieFlags = [
+          ["Secure", /\bSecure\b/i.test(cookie)],
+          ["HttpOnly", /\bHttpOnly\b/i.test(cookie)],
+          ["SameSite", /\bSameSite=/i.test(cookie)],
+        ];
+        text += `\n<b>▸ Флаги cookie:</b>\n`;
+        text += cookieFlags.map(([label, enabled]) => `${enabled ? "✓" : "✗"} ${label}`).join("\n") + "\n";
+      }
+    }
+    text += buildChainFooter("HTTPS response metadata");
+    await sendChunked(ctx, chatId, msg.message_id, text, { parse_mode: "HTML", disable_web_page_preview: true }, endMarkup);
+  },
+} as OsintMethod);
+
+// Methods are appended throughout this module; refresh the map after all registrations.
+Object.assign(OSINT_MAP, Object.fromEntries(OSINT_METHODS.map((m) => [m.key, m])));
 // ── NEW: CVE / Vulnerability Scanner (Real NVD API) ────────────────────────────
 OSINT_METHODS.push({
   key: "cve",
