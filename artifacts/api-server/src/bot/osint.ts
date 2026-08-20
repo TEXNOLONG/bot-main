@@ -2506,8 +2506,6 @@ OSINT_METHODS.push({
   },
 } as OsintMethod);
 
-// Methods are appended throughout this module; refresh the map after all registrations.
-Object.assign(OSINT_MAP, Object.fromEntries(OSINT_METHODS.map((m) => [m.key, m])));
 // ── NEW: CVE / Vulnerability Scanner (Real NVD API) ────────────────────────────
 OSINT_METHODS.push({
   key: "cve",
@@ -6273,3 +6271,5 @@ OSINT_METHODS.push({
 
 
 
+// Methods are appended throughout this module; refresh the map after all registrations.
+Object.assign(OSINT_MAP, Object.fromEntries(OSINT_METHODS.map((m) => [m.key, m])));
