@@ -1,7 +1,7 @@
 # SNOS Tools
 
 <p align="center">
-  **Telegram OSINT Toolkit**
+  Telegram OSINT Toolkit
   <br />
   A modular Telegram bot for OSINT, infrastructure reconnaissance and interactive security tools.
 </p>
